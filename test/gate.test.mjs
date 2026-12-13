@@ -410,8 +410,11 @@ test("依頼者への確認事項は、合否にも自動修正にも影響せ�
   assert.match(h.message, /- \[査読・依頼者への確認事項\] 示唆の章: 「体言止めの一文で書くこと」に従った結果、読者が次の作業を決められない/);
   assert.match(h.message, /依頼者への確認事項は、指摘とは分けて、そのまま伝える。直すかどうかは、依頼者が決める。/);
   const html = fs.readFileSync(path.join(a.dir, "record.html"), "utf8");
+  // 作成記録では、冒頭の数字のすぐ下、履歴の査読の欄、バージョンごとの詳細に出す。呼び名は、どこでも同じ。
   assert.ok(html.includes("<h3>依頼者への確認事項</h3><ul><li>示唆の章: 読者が次の作業を決められない"));
-  assert.ok(html.includes("合格 4.00</span><span class=\"sub\">依頼者への確認事項 1 件") || /合格 4\.00[^]{0,80}依頼者への確認事項 1 件/.test(html));
+  assert.match(html, /合格 4\.00[^]{0,80}<span class="chip ask">依頼者への確認事項 1 件<\/span>/);
+  assert.match(html, /<\/div>\n<section class="asks"><h2>依頼者への確認事項<span class="of">査読エージェントから、バージョン 1\.0、1 件<\/span><\/h2><ul><li><strong>示唆の章<\/strong>: 読者が次の作業を決められない<span class="quote">従った依頼者の言葉: 体言止めの一文で書くこと<\/span><\/li><\/ul><\/section>\n<section><h2>バージョンの履歴/);
+  assert.ok(!html.includes("査読エージェントからの確認事項"));
 
   // 不合格のときは、指摘だけを直させる。
   const b = newRun();

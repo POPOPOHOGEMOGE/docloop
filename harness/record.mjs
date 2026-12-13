@@ -71,7 +71,7 @@ function ledgerRow(d) {
   // 自動修正の上限に達して引き渡したことは、上限に達した関門の列に出す。
   const limit = (where) => (d.limit === where ? '<span class="chip">自動修正の上限</span>' : "");
   const r = d.review;
-  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, [r.must ? `修正必須 ${r.must} 件` : "", (r.confirmations || []).length ? `依頼者への確認事項 ${r.confirmations.length} 件` : ""].filter(Boolean).join("、")) + limit("review") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
+  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, r.must ? `修正必須 ${r.must} 件` : "") + ((r.confirmations || []).length ? `<span class="chip ask">依頼者への確認事項 ${r.confirmations.length} 件</span>` : "") + limit("review") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
   let requester = dash;
   if (d.reached === "requester") {
     const verdict = d.verdicts[d.verdicts.length - 1];
@@ -238,6 +238,11 @@ export function renderRecord(id) {
   // 冒頭の数字は、最後に引き渡したバージョンの断面。大きい字がそのバージョンの結果、小さい字がそこまでの累計。
   const last = handed[handed.length - 1];
   const lastViolations = last ? violations(last.mechanical.counts) : 0;
+  // 引き渡したバージョンについて、査読エージェントが依頼者に確かめてほしいと挙げたこと。判定の前に目に入るよう、冒頭の数字のすぐ下に出す。
+  const asks = (last && last.review && last.review.confirmations) || [];
+  const asksBlock = asks.length
+    ? `<section class="asks"><h2>依頼者への確認事項<span class="of">査読エージェントから、バージョン ${esc(last.v)}、${asks.length} 件</span></h2><ul>${asks.map((c) => `<li><strong>${esc(c.where)}</strong>: ${esc(c.concern)}<span class="quote">従った依頼者の言葉: ${esc(c.instruction)}</span></li>`).join("")}</ul></section>`
+    : "";
   const tiles = [
     { label: "引き渡したバージョン", value: last ? last.v : "—", sub: `全 ${versions.length} バージョン` },
     { label: "機械検査", value: last ? (lastViolations ? `違反 ${lastViolations} 件` : "違反なし") : "—", sub: `検査 ${checks.length} 回、違反あり ${checks.filter((n) => n > 0).length} 回` },
@@ -312,6 +317,9 @@ summary{cursor:pointer;padding:10px 0}
 .body p{margin:0}.body ul{margin:0;padding-left:1.2em}.body li{margin:6px 0}
 .body h3:first-child{margin-top:0}
 .quote{display:block;color:var(--ink2)}
+.asks{margin-top:28px;padding:16px 22px 18px;border:1px solid var(--s1);border-left-width:6px;border-radius:4px;background:color-mix(in srgb,var(--s1) 8%,var(--surface))}
+.asks h2{margin:0 0 8px}.asks ul{margin:0;padding-left:1.2em}.asks li+li{margin-top:8px}
+.chip.ask{border-color:var(--s1);color:var(--ink);font-weight:600}
 .shot img{width:100%;max-height:300px;object-fit:cover;object-position:top;border:1px solid var(--rule);display:block}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;line-height:1.5;padding:7px 10px;border-radius:4px;display:none;z-index:9;max-width:260px}
 </style>
@@ -323,6 +331,7 @@ summary{cursor:pointer;padding:10px 0}
 ${last && last.folder ? `<a class="open" href="${last.folder}/report.html" target="_blank" rel="noopener">文書を開く<span aria-hidden="true">↗</span></a>` : ""}
 <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 <div class="tiles">${tiles.map((t) => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div><span class="sub">${esc(t.sub)}</span></div>`).join("")}</div>
+${asksBlock}
 ${docs.length || openDrafts.length ? `<section><h2>バージョンの履歴</h2>${ledger(docs, openDrafts)}</section>` : ""}
 ${pair.length ? `<div class="pair">${pair.join("")}</div>` : ""}
 ${rulesTable(latest)}
