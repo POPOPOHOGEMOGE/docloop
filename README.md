@@ -38,8 +38,10 @@ docloop は、利用するプロジェクトごとにインストールします
 cd 自分のプロジェクト
 git clone <このリポジトリ> .claude/skills/docloop
 cd .claude/skills/docloop
-npm install
+npm ci
 ```
+
+`npm ci` は、リポジトリに含まれるロックファイル(`package-lock.json`)に記録されたバージョンを、そのままインストールします。
 
 次に、プロジェクトのフォルダで `claude` を起動します。このフォルダを信頼するかどうかの確認が表示されるので、同意してください。同意すると、Claude Code が docloop を読み込み、`/docloop:html-report` というコマンドが使えるようになります。
 

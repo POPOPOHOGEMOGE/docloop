@@ -8,7 +8,7 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
-    "playwright-core": "^1.66.0",
+    "playwright-core": "^1.65.0",
     "textlint": "^16.1.4",
     "textlint-plugin-html": "^1.0.1",
     "textlint-rule-preset-ja-technical-writing": "^12.1.0"
