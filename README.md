@@ -163,3 +163,11 @@ HTML のファイルは、リポジトリを取得したうえで、ブラウザ
 | 機械検査の規則の一覧と、報告書のテーマ | [docs/checks.md](docs/checks.md) |
 | コマンド、設定、保存されるファイルの一覧 | [docs/reference.md](docs/reference.md) |
 | docloop 自体を変更する場合の手順 | [docs/contributing.md](docs/contributing.md) |
+
+## ライセンスと免責
+
+docloop は MIT ライセンスで提供します。全文は [LICENSE](LICENSE) にあります。
+
+- docloop は、現状のまま、無保証で提供されます。利用によって生じた損害について、作者は責任を負いません。
+- docloop の検証を通ったことは、報告書の内容が正しいことを意味しません。機械検査が確かめるのは、文章の規則、表示、テーマ、作成エージェントが申告した数値の一致です。査読は AI による判断で、同じ報告書でも結果が変わることがあります。内容の正しさは、依頼者が確かめてください。
+- docloop で確かめられないことは、[docs/architecture.md](docs/architecture.md) の「制約と限界」にまとめています。

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Claude Code の Skill・hook・サブエージェントで組む、文書の作成・検証・自動修正ループ",
+  "license": "MIT",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\""
   },

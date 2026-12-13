@@ -12,4 +12,4 @@ Claude Code のプラグイン。Skill、hook、サブエージェントで組�
 - 実行中は、機械検査と査読の結果の扱いと、バージョンの番号をハーネス(`harness/`)が決める。記録(`docloop-runs/*/state.json`、`log.jsonl`、`versions/`)と検査の規則は書き換えない。
 - ハーネス自体を直すときは、先に `node harness/cli.mjs pause` でゲートを外すか、進行中の実行のない状態で作業する。変更後は `npm test` を通す。
 - 報告書の見た目は、テーマ(`theme/theme.css`)で決める。Skill に見た目の指示を文章で足さず、テーマを直す。テーマを変えたら `npm test` を通す(見本の文書が、テーマの規則に違反しないことを確かめている)。
-- スクリプトは Node で書く(このPCでは Windows 側の python が使えない)。
+- スクリプトは Node で書く。

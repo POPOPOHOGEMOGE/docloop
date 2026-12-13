@@ -1,5 +1,9 @@
 {
   "name": "docloop",
   "version": "0.2.0",
-  "description": "HTML の報告書を「書く → 機械検査 → 査読 → 依頼者の承認」のループで作る。合否と番号は、書いた AI ではなくハーネスが決める"
+  "description": "HTML の報告書を「書く → 機械検査 → 査読 → 依頼者の承認」のループで作る。合否と番号は、書いた AI ではなくハーネスが決める",
+  "author": {
+    "name": "POPOPOHOGEMOGE"
+  },
+  "license": "MIT"
 }
