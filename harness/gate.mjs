@@ -7,7 +7,7 @@
 // 機械検査に違反がある文書は、バージョンにしない。ドラフトの検査と同じ1点として記録し、直させる。
 import fs from "node:fs";
 import path from "node:path";
-import { CHECK_KINDS, CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readState, runDir, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
+import { CHECK_KINDS, CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readLog, readState, runDir, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
 // 判定の質問と選択肢の名前(VERDICT_QUESTION、VERDICT_LABELS)は lib.mjs にあり、hook が回答の読み取りに使う。
 import { runMechanical } from "./checks.mjs";
 import { writeRecord } from "./record.mjs";
@@ -72,6 +72,10 @@ export function ingestReview(id) {
     if (!f || !f.where || !f.problem || !f.fix) errors.push("findings の各項目には where、problem、fix が必要");
     else if (f.severity !== "must" && f.severity !== "should") errors.push('findings の各項目には severity("must" か "should")が必要');
   }
+  // 依頼者への確認事項。依頼者の言葉に従った結果、読者が困ると査読エージェントが見た箇所。指摘とは別で、合否に影響しない。
+  const confirmations = Array.isArray(data.confirmations) ? data.confirmations : [];
+  if (confirmations.length > 3) errors.push("confirmations は最大3件にする");
+  if (confirmations.some((c) => !c || !c.where || !c.instruction || !c.concern)) errors.push("confirmations の各項目には where、instruction、concern が必要");
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
 
   const config = loadConfig();
@@ -91,6 +95,7 @@ export function ingestReview(id) {
     findings: findings
       .map((f) => ({ severity: f.severity, where: String(f.where), problem: String(f.problem), fix: String(f.fix) }))
       .sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "must" ? -1 : 1)),
+    confirmations: confirmations.map((c) => ({ where: String(c.where), instruction: String(c.instruction), concern: String(c.concern) })),
     summary: String(data.summary || ""),
   };
   state.review = review;
@@ -119,12 +124,24 @@ function assignVersion(id, state, reached, extra = {}) {
   return label;
 }
 
+// 依頼者の却下のコメントを、記録から原文のまま1つのファイルに書き出す。査読エージェントに、前提と並ぶ物差しとして渡す。
+// 却下の指示に従った箇所を、査読エージェントが知らずに指摘しないようにするため。
+function writeRejections(id) {
+  const rejects = readLog(id).filter((e) => e.type === "verdict" && e.verdict === "reject" && (e.comment || "").trim());
+  if (!rejects.length) return null;
+  const file = path.join(runDir(id), "rejections.md");
+  fs.writeFileSync(file, `# 依頼者の却下のコメント\n\n${rejects.map((e) => `## バージョン ${e.v} の却下\n\n${e.comment.trim()}\n`).join("\n")}`);
+  return file;
+}
+
 function reviewRequest(id, state) {
   const dir = versionDir(id, state.v);
+  const rejections = writeRejections(id);
   return [
     `機械検査は${mechanicalText(state.mechanical)}でした。次は査読です。この文書のバージョンの番号は、査読の結果が出てから決まります。`,
-    "doc-reviewer サブエージェントを起動し、完了の通知を待ってください。渡すのは次の3つのパスだけです。経緯、意図、前回の査読結果は伝えないでください。",
+    "doc-reviewer サブエージェントを起動し、完了の通知を待ってください。渡すのは次の" + (rejections ? 4 : 3) + "つのパスだけです。経緯、意図、前回の査読結果は伝えないでください。",
     `- 依頼者が確認した前提: ${rel(path.join(runDir(id), "premise.md"))}`,
+    ...(rejections ? [`- 依頼者の却下のコメント: ${rel(rejections)}`] : []),
     `- 査読する文書: ${rel(path.join(dir, "report.html"))}(画面: ${rel(path.join(dir, "desktop.jpg"))}、${rel(path.join(dir, "mobile.jpg"))})`,
     `- 結果の書き出し先: ${rel(path.join(dir, "review.json"))}`,
     "完了の通知が来たら、もう一度 `node harness/cli.mjs verify` を実行してください。",
@@ -151,6 +168,7 @@ function autofixMessage(id, state) {
   return [
     `バージョン ${state.v}: 機械検査は${mechanicalText(state.mechanical)}でしたが、査読で不合格です(平均 ${r.average}${r.must ? `、修正必須 ${r.must} 件` : ""}${low.length ? `、点数が足りない観点: ${low.join("、")}` : ""})。自動修正してください。`,
     ...r.findings.map((f) => `- [${severityLabel(f.severity)}] ${f.where}: ${f.problem} → ${f.fix}`),
+    ...((r.confirmations || []).length ? [`依頼者への確認事項が ${r.confirmations.length} 件あります。これは直さず、引き渡しのときに依頼者に伝えます。`] : []),
     `「修正必須」の指摘はすべて直し、「修正推奨」の指摘は無理なく直せるものだけ直してください。指摘のない部分は作り直さず、changelog.md に対応を書いてから、${verify}査読の不合格による自動修正は、この回を含めて残り ${state.maxReviewFix - state.fixes.review + 1} 回。`,
   ].join("\n");
 }
@@ -171,6 +189,7 @@ function handoffMessage(id, state) {
   const limit = state.status === "escalated";
   const r = state.review && state.review.seq === state.seq ? state.review : null;
   const results = `機械検査は${mechanicalText(state.mechanical)}、${reviewText(state)}`;
+  const asks = (r && r.confirmations) || [];
   const head = limit
     ? state.limit === "mechanical"
       ? `機械検査の違反が、自動修正を ${loadConfig().maxMechanicalFix} 回しても残っています。違反が残ったまま(${results})、バージョン ${state.v} として依頼者に引き渡し、判断を仰ぎます。`
@@ -179,12 +198,14 @@ function handoffMessage(id, state) {
   return [
     head,
     ...(r ? r.findings.map((f) => `- [査読・${severityLabel(f.severity)}] ${f.where}: ${f.problem}`) : []),
+    ...asks.map((c) => `- [査読・依頼者への確認事項] ${c.where}: 「${c.instruction}」に従った結果、${c.concern}`),
     `作成記録: ${rel(record)}`,
     "次のことをしてください。",
     "1. `node harness/cli.mjs open` で作成記録をブラウザに開く。",
     limit
       ? "2. 残っている問題を、機械検査の違反と査読の指摘に分けて依頼者に伝え、このまま受け入れるか(approve)、指示を付けて続けるか(reject)、打ち切るか(abandon)を尋ねる。"
       : `2. 文書と経過を3〜5行で依頼者に報告し、${r && r.findings.length ? "査読の指摘を重さの順に伝えたうえで、" : ""}承認か却下かを尋ねる。機械検査の結果と査読の結果は、分けて伝える。`,
+    ...(asks.length ? ["   査読エージェントが挙げた依頼者への確認事項は、指摘とは分けて、そのまま伝える。直すかどうかは、依頼者が決める。"] : []),
     `3. ${verdictAsk(state)}`,
   ].join("\n");
 }

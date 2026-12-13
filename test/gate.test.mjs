@@ -374,6 +374,62 @@ test("作成記録: 履歴は1つの表で、機械検査と査読を別の列�
   assert.ok(html.includes('<a href="request.md">request.md</a>'));
 });
 
+test("却下のコメントは、原文のまま査読エージェントに渡す", async () => {
+  const { id, dir } = newRun();
+  writeDraft(dir, "d1");
+  const first = await verify(id, true);
+  assert.match(first.message, /次の3つのパスだけ/);
+  assert.ok(!first.message.includes("rejections.md"));
+  assert.ok(!fs.existsSync(path.join(dir, "rejections.md")), "却下がなければ作らない");
+  writeReview(id, 4);
+  await verify(id, true);
+  gateMod.recordVerdict(id, "reject", "示唆は、三類型それぞれ端的な一文を体言止めで書くこと", "dialog");
+  writeDraft(dir, "d2");
+  const second = await verify(id, true);
+  assert.equal(second.stage, "review");
+  assert.match(second.message, /次の4つのパスだけ[^]*premise\.md\n- 依頼者の却下のコメント: .*rejections\.md\n- 査読する文書/);
+  writeReview(id, 4);
+  await verify(id, true);
+  gateMod.recordVerdict(id, "reject", "図を1つ入れて", "prompt");
+  writeDraft(dir, "d3");
+  await verify(id, true);
+  assert.equal(
+    fs.readFileSync(path.join(dir, "rejections.md"), "utf8"),
+    "# 依頼者の却下のコメント\n\n## バージョン 1.0 の却下\n\n示唆は、三類型それぞれ端的な一文を体言止めで書くこと\n\n## バージョン 2.0 の却下\n\n図を1つ入れて\n",
+  );
+});
+
+test("依頼者への確認事項は、合否にも自動修正にも影響せず、引き渡しで依頼者に伝える", async () => {
+  const confirmations = [{ where: "示唆の章", instruction: "体言止めの一文で書くこと", concern: "読者が次の作業を決められない" }];
+  const a = newRun();
+  writeDraft(a.dir, "d1");
+  await verify(a.id, true);
+  writeReview(a.id, 4, { extra: { confirmations } });
+  const h = await verify(a.id, true);
+  assert.equal(h.stage, "handoff", "確認事項があっても、採点が足りていれば合格");
+  assert.match(h.message, /- \[査読・依頼者への確認事項\] 示唆の章: 「体言止めの一文で書くこと」に従った結果、読者が次の作業を決められない/);
+  assert.match(h.message, /依頼者への確認事項は、指摘とは分けて、そのまま伝える。直すかどうかは、依頼者が決める。/);
+  const html = fs.readFileSync(path.join(a.dir, "record.html"), "utf8");
+  assert.ok(html.includes("<h3>依頼者への確認事項</h3><ul><li>示唆の章: 読者が次の作業を決められない"));
+  assert.ok(html.includes("合格 4.00</span><span class=\"sub\">依頼者への確認事項 1 件") || /合格 4\.00[^]{0,80}依頼者への確認事項 1 件/.test(html));
+
+  // 不合格のときは、指摘だけを直させる。
+  const b = newRun();
+  writeDraft(b.dir, "d1");
+  await verify(b.id, true);
+  writeReview(b.id, 3, { ...should, extra: { confirmations } });
+  const fix = await verify(b.id, true);
+  assert.equal(fix.stage, "autofix-review");
+  assert.match(fix.message, /依頼者への確認事項が 1 件あります。これは直さず、引き渡しのときに依頼者に伝えます。/);
+
+  // 形の不備は取り込まない。
+  const c = newRun();
+  writeDraft(c.dir, "d1");
+  await verify(c.id, true);
+  writeReview(c.id, 4, { extra: { confirmations: [{ where: "示唆の章" }] } });
+  assert.ok(gateMod.ingestReview(c.id).errors.some((e) => e.includes("confirmations")));
+});
+
 function hook(event, input) {
   const r = spawnSync(process.execPath, [path.join(root, "harness", "hooks.mjs"), event], { input: JSON.stringify(input), encoding: "utf8", env: process.env });
   assert.equal(r.status, 0, r.stderr);
@@ -395,6 +451,7 @@ test("hook: セッションの結び付け、記録の保護、査読エージ�
   const denied = hook("guard", write(path.join(dir, "log.jsonl")));
   assert.equal(denied.hookSpecificOutput.permissionDecision, "deny");
   assert.equal(hook("guard", write(path.join(dir, "versions", "0.1", "checks.json"))).hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(hook("guard", write(path.join(dir, "rejections.md"))).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(hook("guard", write(path.join(dir, "versions", lib.PENDING, "review.json"))).hookSpecificOutput.permissionDecision, "deny", "作成エージェントは査読の結果を書けない");
   assert.equal(hook("guard", write(path.join(root, "docloop.config.json"))).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(hook("guard", write(path.join(dir, "report.html"))), null);

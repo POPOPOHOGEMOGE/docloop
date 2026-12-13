@@ -57,7 +57,7 @@ function guard(input) {
   }
   if (!run.mine) return;
 
-  const protectedInRun = ["state.json", "log.jsonl", "record.html", "request.md"].some((f) => norm(target) === norm(path.join(dir, f)));
+  const protectedInRun = ["state.json", "log.jsonl", "record.html", "request.md", "rejections.md"].some((f) => norm(target) === norm(path.join(dir, f)));
   if (protectedInRun || inside(target, path.join(dir, "versions")) || inside(target, path.join(dir, ".drafts")) || norm(target) === norm(path.join(dir, "..", ".current"))) {
     return deny("実行の記録(状態、ログ、バージョンの控え、査読の結果)はハーネスだけが書きます。report.html を直して、検証にかけてください。");
   }

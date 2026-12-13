@@ -71,7 +71,7 @@ function ledgerRow(d) {
   // 自動修正の上限に達して引き渡したことは、上限に達した関門の列に出す。
   const limit = (where) => (d.limit === where ? '<span class="chip">自動修正の上限</span>' : "");
   const r = d.review;
-  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, r.must ? `修正必須 ${r.must} 件` : "") + limit("review") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
+  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, [r.must ? `修正必須 ${r.must} 件` : "", (r.confirmations || []).length ? `依頼者への確認事項 ${r.confirmations.length} 件` : ""].filter(Boolean).join("、")) + limit("review") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
   let requester = dash;
   if (d.reached === "requester") {
     const verdict = d.verdicts[d.verdicts.length - 1];
@@ -193,7 +193,7 @@ function detail(d, dir, open) {
     ? `<h3>機械検査の違反</h3><ul>${d.mechanical.findings.filter((f) => f.severity === "error").map((f) => `<li><span class="chip">${kindLabel(f.category)}</span>${esc(f.where)}: ${esc(f.message)}${f.excerpt ? `<span class="quote">${esc(f.excerpt)}</span>` : ""}</li>`).join("")}</ul>`
     : "";
   const rev = r
-    ? `${r.summary ? `<h3>査読エージェントの講評</h3><p>${esc(r.summary)}</p>` : ""}${r.findings.length ? `<h3>査読エージェントの指摘</h3><ul>${r.findings.map((f) => `<li><span class="chip">${SEVERITY[f.severity] || esc(f.severity)}</span>${esc(f.where)}: ${esc(f.problem)}<span class="quote">直し方: ${esc(f.fix)}</span></li>`).join("")}</ul>` : ""}`
+    ? `${r.summary ? `<h3>査読エージェントの講評</h3><p>${esc(r.summary)}</p>` : ""}${r.findings.length ? `<h3>査読エージェントの指摘</h3><ul>${r.findings.map((f) => `<li><span class="chip">${SEVERITY[f.severity] || esc(f.severity)}</span>${esc(f.where)}: ${esc(f.problem)}<span class="quote">直し方: ${esc(f.fix)}</span></li>`).join("")}</ul>` : ""}${(r.confirmations || []).length ? `<h3>依頼者への確認事項</h3><ul>${r.confirmations.map((c) => `<li>${esc(c.where)}: ${esc(c.concern)}<span class="quote">従った依頼者の言葉: ${esc(c.instruction)}</span></li>`).join("")}</ul>` : ""}`
     : "";
   const ver = d.verdicts.map((h) => `<h3>依頼者の判定</h3><p>${VERDICTS[h.verdict]}${comment(h) ? `<span class="quote">${esc(comment(h))}</span>` : ""}</p>`).join("");
   return `<details${open ? " open" : ""}><summary><span class="ver">${esc(d.v || d.name)}</span><span class="sub">${esc(parts.join("、"))}</span></summary><div class="body">${shot}<div><p><a href="${d.folder}/report.html" target="_blank" rel="noopener">${esc(d.folder)}/report.html</a></p>${mech}${rev}${ver}</div></div></details>`;
