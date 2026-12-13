@@ -6,8 +6,8 @@
       "Bash(node harness/cli.mjs status)",
       "Bash(node harness/cli.mjs open)",
       "Bash(node harness/cli.mjs trend)",
-      "Bash(node harness/cli.mjs resume:*)",
-      "Bash(node harness/cli.mjs configure:*)"
+      "Bash(node harness/cli.mjs theme)",
+      "Bash(node harness/cli.mjs resume:*)"
     ]
   },
   "hooks": {
@@ -18,13 +18,13 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Write|Edit|Bash|PowerShell",
+        "matcher": "Write|Edit|Bash|PowerShell|AskUserQuestion",
         "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" guard", "timeout": 20 }]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit|Bash|PowerShell|AskUserQuestion",
+        "matcher": "Write|Edit|Bash|PowerShell|AskUserQuestion|Agent|Task",
         "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" post", "timeout": 60 }]
       }
     ],

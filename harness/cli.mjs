@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // 実行を操作するコマンド。Skill の手順と、依頼者の両方が使う。
-//   start [--slug 名前] [--review gate|advisory|off] [--max-review-fix N] "依頼文"
+//   start [--slug 名前] [--review gate|advisory|off] [--max-review-fix N]
 //   configure [--review gate|advisory|off] [--max-review-fix N]   最初に検証にかける前だけ
 //   confirm-premise   依頼者が前提を確認したことを記録する
 //   verify            ドラフトを検証にかけ、次にすることを表示する
 //   status | open | trend
+//   theme             ドラフトのテーマ(style 要素)を theme/theme.css の内容に戻す
 //   verdict approve|reject|abandon "コメント"   依頼者の判定を記録する
 //   pause | resume [実行ID]
 import fs from "node:fs";
@@ -18,7 +19,7 @@ const rel = (file) => path.relative(process.cwd(), file).replace(/\\/g, "/");
 function requireRun() {
   const id = currentRunId();
   if (!id) {
-    console.error('進行中の実行がありません。`node harness/cli.mjs start "依頼文"` で始めてください。');
+    console.error('進行中の実行がありません。`node harness/cli.mjs start` で始めてください。');
     process.exit(1);
   }
   return id;
@@ -36,21 +37,18 @@ async function main() {
   switch (command) {
     case "start": {
       const opts = { review: undefined, maxReviewFix: undefined, slug: undefined };
-      const words = [];
+      // 依頼の原文は、ハーネスが依頼者の発言から記録する。オプション以外の引数は読まない。
       for (let i = 0; i < args.length; i++) {
         if (args[i] === "--review") opts.review = normalizeMode(args[++i]);
         else if (args[i] === "--slug") opts.slug = args[++i];
         else if (args[i] === "--max-review-fix") opts.maxReviewFix = autoFixLimit(args[++i]);
-        else words.push(args[i]);
       }
-      const request = words.join(" ").trim();
-      if (!request) throw new Error("依頼文がありません");
-      const state = createRun({ request, ...opts });
+      const state = createRun(opts);
       const dir = runDir(state.id);
       console.log(`実行を開始しました: ${state.id}`);
       console.log(`作業フォルダ: ${rel(dir)}`);
       console.log(summary(state));
-      console.log(`次に書くもの: ${rel(path.join(dir, "premise.md"))}(前提。依頼者の確認を取る) → ${rel(path.join(dir, "report.html"))}(ドラフト)`);
+      console.log(`次に書くもの: ${rel(path.join(dir, "premise.md"))}(前提。依頼者の確認を取る) → ${rel(path.join(dir, "report.html"))}(ドラフト。テーマ入りの雛形を置いてあるので、Read してから Edit で本文を書く)`);
       break;
     }
     case "configure": {
@@ -117,6 +115,18 @@ async function main() {
       }
       break;
     }
+    case "theme": {
+      const { restoreTheme, themeIntact } = await import("./theme.mjs");
+      const file = path.join(runDir(requireRun()), "report.html");
+      const html = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+      if (!html) throw new Error("report.html がありません");
+      if (themeIntact(html)) console.log("テーマは theme/theme.css と一致しています。変更していません。");
+      else {
+        fs.writeFileSync(file, restoreTheme(html));
+        console.log(`${rel(file)} のテーマを theme/theme.css の内容に戻しました。編集を続ける前に、ファイルを読み直してください。`);
+      }
+      break;
+    }
     case "pause": {
       const state = readState(requireRun());
       state.sessionId = null;
@@ -132,7 +142,7 @@ async function main() {
       break;
     }
     default:
-      console.log(fs.readFileSync(path.join(ROOT, "harness", "cli.mjs"), "utf8").split("\n").slice(2, 9).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+      console.log(fs.readFileSync(path.join(ROOT, "harness", "cli.mjs"), "utf8").split("\n").slice(2, 10).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   }
 }
 

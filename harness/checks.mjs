@@ -1,12 +1,14 @@
-// 機械検査。AI を使わず、プログラムが決まった規則で行う決定論的な検査。同じ文書なら、何度やっても同じ結果になる。3種類あり、検査するものが違う。
+// 機械検査。AI を使わず、プログラムが決まった規則で行う決定論的な検査。同じ文書なら、何度やっても同じ結果になる。4種類あり、検査するものが違う。
 //   文章: textlint(公開の規則集)
 //   表示: ブラウザで開いて実測する
+//   テーマ: ブラウザで開いて、表示された色・書体・文字サイズを、テーマ(theme/theme.css)の値と突き合わせる
 //   整合: HTML を読んで照合する
 // 結果は、規則ごとの結果(rules)と、違反の一覧(findings)で返す。規則の一覧は、このファイルの末尾の ruleResults にある。
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT, loadConfig } from "./lib.mjs";
+import { themeCss, themeIntact, themeTokens } from "./theme.mjs";
 
 // 違反。kind は "種類:規則" の形で渡す(規則を省くと、種類と同じ名前になる)。
 const finding = (kind, severity, where, message, extra = {}) => {
@@ -116,12 +118,166 @@ function collectFromPage() {
   return { metrics, figures, tables, brokenAnchors, examined };
 }
 
+// テーマだけを開いて、テーマが決めている色・書体・文字サイズを、ブラウザが返す形(rgb(…)、px)で求める。
+// 文書の側で変数を上書きされても影響を受けないように、文書とは別のページで求める。
+async function themeValues(browser) {
+  const page = await browser.newPage();
+  const values = {};
+  try {
+    await page.setContent(`<!doctype html><html><head><style>${themeCss()}</style></head><body><span id="probe">x</span></body></html>`);
+    for (const scheme of SCHEMES) {
+      await page.emulateMedia({ colorScheme: scheme.id });
+      values[scheme.id] = await page.evaluate((names) => {
+        const root = getComputedStyle(document.documentElement);
+        const probe = document.getElementById("probe");
+        const out = { colors: [], fonts: [], sizes: [] };
+        for (const name of names) {
+          const value = root.getPropertyValue(name).trim();
+          if (name.startsWith("--font-")) {
+            probe.style.fontFamily = value;
+            out.fonts.push(getComputedStyle(probe).fontFamily);
+          } else if (name.startsWith("--text-")) {
+            probe.style.fontSize = value;
+            out.sizes.push(parseFloat(getComputedStyle(probe).fontSize));
+          } else if (CSS.supports("color", value)) {
+            probe.style.color = value;
+            out.colors.push(getComputedStyle(probe).color);
+          }
+        }
+        return out;
+      }, themeTokens());
+    }
+  } finally {
+    await page.close();
+  }
+  return values;
+}
+
+const SCHEMES = [
+  { id: "light", label: "ライト" },
+  { id: "dark", label: "ダーク" },
+];
+const MIN_CONTRAST = 4.5;
+
+// ページ内で実行する。表示されている色・書体・文字サイズを集め、テーマにない値と、コントラストの足りない組を返す。
+// 色は、文字、背景、枠線、図形(SVG)の塗りと線を見る。文字サイズとコントラストは HTML の要素だけを見る(SVG の文字は、図の縮尺で大きさが変わるため)。
+function collectTheme({ allowed, minContrast }) {
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const shapes = new Set(["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "textPath", "use"]);
+  const off = { colors: new Map(), fonts: new Map(), sizes: new Map(), contrast: new Map() };
+  const counts = { colors: 0, fonts: 0, sizes: 0, contrast: 0 };
+  const describe = (el) => {
+    const text = (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 16);
+    const cls = typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\s+/)[0] : "";
+    return `<${el.localName}${cls}>${text ? ` 「${text}」` : ""}`;
+  };
+  const note = (map, key, el, what) => {
+    const item = map.get(key) || { count: 0, example: describe(el), what };
+    item.count++;
+    map.set(key, item);
+  };
+  const transparent = (c) => c === "transparent" || /^rgba\(\s*0,\s*0,\s*0,\s*0\)$/.test(c);
+  const color = (value, el, what) => {
+    if (!value || value === "none" || transparent(value) || value.startsWith("url(")) return;
+    counts.colors++;
+    if (!allowed.colors.includes(value)) note(off.colors, value, el, what);
+  };
+  const channels = (c) => {
+    const m = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\)$/.exec(c);
+    return m ? [m[1], m[2], m[3]].map(Number) : null;
+  };
+  const luminance = (rgb) => {
+    const [r, g, b] = rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const backgroundOf = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const bg = getComputedStyle(e).backgroundColor;
+      if (channels(bg)) return bg;
+    }
+    return getComputedStyle(document.documentElement).colorScheme.includes("dark") && matchMedia("(prefers-color-scheme: dark)").matches ? "rgb(18, 18, 18)" : "rgb(255, 255, 255)";
+  };
+
+  for (const el of document.querySelectorAll("body, body *")) {
+    if (["script", "style", "title", "template"].includes(el.localName)) continue;
+    const cs = getComputedStyle(el);
+    const svg = el.namespaceURI === SVG_NS;
+    if (svg) {
+      if (el.localName === "stop") color(cs.stopColor, el, "グラデーションの色");
+      if (!shapes.has(el.localName) || cs.display === "none") continue;
+      if (el.localName !== "line") color(cs.fill, el, "図形の塗り");
+      color(cs.stroke, el, "図形の線");
+      if (el.localName === "text") {
+        counts.fonts++;
+        if (!allowed.fonts.includes(cs.fontFamily)) note(off.fonts, cs.fontFamily, el, "図の文字");
+      }
+      continue;
+    }
+    if (el.checkVisibility && !el.checkVisibility({ checkVisibilityCSS: true })) continue;
+    color(cs.backgroundColor, el, "背景");
+    for (const side of ["Top", "Right", "Bottom", "Left"]) {
+      if (parseFloat(cs[`border${side}Width`]) > 0 && cs[`border${side}Style`] !== "none") color(cs[`border${side}Color`], el, "枠線");
+    }
+    const ownText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim().length > 0);
+    if (!ownText) continue;
+    color(cs.color, el, "文字");
+    counts.fonts++;
+    if (!allowed.fonts.includes(cs.fontFamily)) note(off.fonts, cs.fontFamily, el, "文字");
+    counts.sizes++;
+    const size = parseFloat(cs.fontSize);
+    if (!allowed.sizes.some((s) => Math.abs(s - size) < 0.05)) note(off.sizes, `${Math.round(size * 100) / 100}px`, el, "文字");
+    const fg = channels(cs.color);
+    const bgColor = backgroundOf(el);
+    const bg = channels(bgColor);
+    if (fg && bg) {
+      counts.contrast++;
+      const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+      const ratio = (hi + 0.05) / (lo + 0.05);
+      if (ratio < minContrast) note(off.contrast, `文字 ${cs.color} と背景 ${bgColor}`, el, (Math.floor(ratio * 100) / 100).toFixed(2));
+    }
+  }
+  const list = (map) => [...map].map(([value, item]) => ({ value, ...item }));
+  return { counts, off: { colors: list(off.colors), fonts: list(off.fonts), sizes: list(off.sizes), contrast: list(off.contrast) } };
+}
+
+// ライトとダークで集めた結果を、テーマの違反としてまとめる。同じ値は、配色をまたいで1件にする。
+function themeFindings(perScheme) {
+  const findings = [];
+  const merge = (key) => {
+    const merged = new Map();
+    for (const scheme of SCHEMES) {
+      for (const item of perScheme[scheme.id].off[key]) {
+        const m = merged.get(item.value) || { ...item, count: 0, schemes: [] };
+        m.count = Math.max(m.count, item.count);
+        m.schemes.push(scheme.label);
+        merged.set(item.value, m);
+      }
+    }
+    return [...merged.values()];
+  };
+  for (const c of merge("colors")) {
+    findings.push(finding("theme:colors", "error", c.schemes.join("、"), `テーマにない色 ${c.value} が ${c.count} 箇所で使われています(例: ${c.example} の${c.what})。テーマの色(var(--foreground) など)に置き換えてください`));
+  }
+  for (const f of merge("fonts")) {
+    findings.push(finding("theme:fonts", "error", f.schemes.join("、"), `テーマにない書体 ${f.value} が ${f.count} 箇所で使われています(例: ${f.example})。font-family の指定を外すか、var(--font-sans)、var(--font-mono) にしてください`));
+  }
+  for (const s of merge("sizes")) {
+    findings.push(finding("theme:sizes", "error", s.schemes.join("、"), `テーマの段階にない文字サイズ ${s.value} が ${s.count} 箇所で使われています(例: ${s.example})。var(--text-sm) などの段階にしてください`));
+  }
+  for (const c of merge("contrast")) {
+    findings.push(finding("theme:contrast", "error", c.schemes.join("、"), `${c.value} のコントラスト比が ${c.what} です(${c.count} 箇所、例: ${c.example})`));
+  }
+  return findings;
+}
+
 export async function runBrowserChecks(file, { outDir, config = loadConfig() } = {}) {
   const findings = [];
   const viewports = {};
   let data;
+  let theme = null;
   const browser = await launchBrowser(config.browserChannels);
   try {
+    const allowed = await themeValues(browser);
     const sizes = [
       { name: "desktop", width: 1280, height: 800 },
       { name: "mobile", width: 390, height: 844 },
@@ -149,6 +305,13 @@ export async function runBrowserChecks(file, { outDir, config = loadConfig() } =
       if (vp.name === "desktop") data = collected;
       if (outDir) {
         await page.screenshot({ path: path.join(outDir, `${vp.name}.jpg`), type: "jpeg", quality: 60, fullPage: vp.name === "desktop" });
+      }
+      if (vp.name === "desktop") {
+        theme = {};
+        for (const scheme of SCHEMES) {
+          await page.emulateMedia({ colorScheme: scheme.id });
+          theme[scheme.id] = await page.evaluate(collectTheme, { allowed: allowed[scheme.id], minContrast: MIN_CONTRAST });
+        }
       }
       await page.close();
 
@@ -188,7 +351,8 @@ export async function runBrowserChecks(file, { outDir, config = loadConfig() } =
   for (const href of [...new Set(data.brokenAnchors)]) {
     findings.push(finding("consistency:anchors", "error", `リンク ${href}`, "ページ内リンクの行き先がありません"));
   }
-  return { findings, viewports, examined: data.examined };
+  findings.push(...themeFindings(theme));
+  return { findings, viewports, examined: { ...data.examined, theme: theme.light.counts } };
 }
 
 // 検証にかけた文書1つに対する、機械検査の全体。違反が許容内かどうか(pass)と、種類ごとの違反件数を返す。
@@ -202,6 +366,9 @@ export async function runMechanical(file, { outDir } = {}) {
   } catch (e) {
     findings.push(finding("textlint", "error", "検査", `textlint を実行できませんでした: ${String(e).slice(0, 200)}`));
   }
+  if (!themeIntact(fs.readFileSync(file, "utf8"))) {
+    findings.push(finding("theme:block", "error", "head", "テーマの style 要素(data-docloop-theme)がないか、theme/theme.css と内容が違います。`node harness/cli.mjs theme` で戻してください"));
+  }
   try {
     const browser = await runBrowserChecks(file, { outDir, config });
     findings.push(...browser.findings);
@@ -214,10 +381,11 @@ export async function runMechanical(file, { outDir } = {}) {
   const counts = {
     textlint: count("textlint", "error"),
     render: count("render", "error"),
+    theme: count("theme", "error"),
     consistency: count("consistency", "error"),
     warnings: findings.filter((f) => f.severity === "warning").length,
   };
-  const pass = counts.textlint <= config.textlintMaxErrors && counts.render === 0 && counts.consistency === 0;
+  const pass = counts.textlint <= config.textlintMaxErrors && counts.render === 0 && counts.theme === 0 && counts.consistency === 0;
   return { pass, counts, rules: ruleResults(findings, viewports, examined, config), findings, viewports, examined };
 }
 
@@ -231,6 +399,8 @@ function ruleResults(findings, viewports, examined, config) {
   const rules = [rule("textlint", "textlint", "textlint(preset-ja-technical-writing)の規則に違反しない", body)];
   if (!d || !examined) return [...rules, rule("render", "browser", "ブラウザで開ける", "文書")];
   const loads = Object.values(viewports);
+  const n = (v) => v.toLocaleString("ja-JP");
+  const schemes = SCHEMES.map((s) => s.label).join("、");
   return [
     ...rules,
     rule("render", "overflow", "横スクロールが出ない", `表示幅 ${loads.map((v) => `${v.width}px`).join("、")}`),
@@ -239,6 +409,11 @@ function ruleResults(findings, viewports, examined, config) {
     rule("render", "title", "title が空でない", "title 要素"),
     rule("render", "h1", "h1 がある", `h1 要素 ${d.h1} 個`),
     rule("render", "length", `本文が ${config.minTextLength} 文字以上ある`, body),
+    rule("theme", "block", "テーマの style 要素が theme/theme.css と一致する", "style 要素(data-docloop-theme)"),
+    rule("theme", "colors", "表示された文字・背景・枠線・図形の色が、テーマの色だけである", `色 ${n(examined.theme.colors)} 箇所(${schemes})`),
+    rule("theme", "fonts", "表示された文字の書体が、テーマの書体だけである", `文字のある要素 ${n(examined.theme.fonts)} 個(${schemes})`),
+    rule("theme", "sizes", "HTML の文字サイズが、テーマの段階だけである", `文字のある HTML 要素 ${n(examined.theme.sizes)} 個(${schemes})`),
+    rule("theme", "contrast", `HTML の文字と背景のコントラスト比が ${MIN_CONTRAST} 以上である`, `文字のある HTML 要素 ${n(examined.theme.contrast)} 個(${schemes})`),
     rule("consistency", "anchors", "ページ内リンクの行き先がある", `ページ内リンク ${examined.anchors} 件`, examined.anchors === 0),
     rule("consistency", "figures", "作成エージェントが同じ値と申告した数値が、どの箇所でも一致する", `申告 ${examined.figureKeysRepeated} 組`, examined.figureKeysRepeated === 0),
     rule("consistency", "totals", "作成エージェントが合計と申告した行が、各行の和と一致する", `申告 ${examined.totalColumns} 列`, examined.totalColumns === 0),

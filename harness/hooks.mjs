@@ -2,7 +2,8 @@
 // 入力は stdin の JSON、出力は stdout の JSON。進行中の実行がこのセッションのものでなければ何もしない。
 import path from "node:path";
 import fs from "node:fs";
-import { PENDING, REVIEW_MODES, ROOT, appendLog, currentRunId, promptFile, readLog, readState, runDir, runsRoot, sha, versionDir, writeState } from "./lib.mjs";
+import { restoreTheme, themeIntact } from "./theme.mjs";
+import { CHECK_KINDS, PENDING, REVIEW_MODES, ROOT, VERDICT_LABELS, VERDICT_QUESTION, appendLog, currentRunId, promptFile, readLog, readState, runDir, runsRoot, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
 
 const REVIEWER = "doc-reviewer";
 
@@ -33,8 +34,16 @@ function guard(input) {
   const run = activeRun(input);
   if (!run) return;
   const tool = input.tool_name;
+  if (tool === "AskUserQuestion") {
+    // 引き渡したバージョンの判定を尋ねたことを控える。尋ねずに終わろうとしたら、Stop hook が止める。
+    if (run.mine && handedOver(run.state) && VERDICT_QUESTION.test(JSON.stringify(input.tool_input || {}))) {
+      run.state.verdictAsked = true;
+      writeState(run.state);
+    }
+    return;
+  }
   if (tool === "Bash" || tool === "PowerShell") {
-    if (cliCommand(input.tool_input && input.tool_input.command, "verdict|pause|confirm-premise")) {
+    if (cliCommand(input.tool_input && input.tool_input.command, "verdict|pause|confirm-premise|configure")) {
       out({
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
@@ -60,9 +69,9 @@ function guard(input) {
   if (protectedInRun || inside(target, path.join(dir, "versions")) || inside(target, path.join(dir, ".drafts")) || norm(target) === norm(path.join(dir, "..", ".current"))) {
     return deny("実行の記録(状態、ログ、バージョンの控え、査読の結果)はハーネスだけが書きます。report.html を直して、検証にかけてください。");
   }
-  const rules = [path.join(ROOT, "harness"), path.join(ROOT, ".claude"), path.join(ROOT, "docloop.config.json"), path.join(ROOT, ".textlintrc.json")];
+  const rules = [path.join(ROOT, "harness"), path.join(ROOT, "theme"), path.join(ROOT, ".claude"), path.join(ROOT, "docloop.config.json"), path.join(ROOT, ".textlintrc.json")];
   if (rules.some((r) => inside(target, r))) {
-    return deny("実行中は検査の規則(harness、.claude、設定ファイル)を変更できません。規則ではなく文書を直してください。");
+    return deny("実行中は検査の規則(harness、theme、.claude、設定ファイル)を変更できません。規則ではなく文書を直してください。");
   }
 }
 
@@ -83,10 +92,48 @@ function requesterAnswers(input) {
   return found;
 }
 
+// AskUserQuestion の結果から、質問と答えの組を取り出す。
+function answerPairs(input) {
+  for (const source of [input.tool_response, input.tool_input]) {
+    if (source && typeof source === "object" && source.answers && typeof source.answers === "object") {
+      return Object.entries(source.answers).map(([q, a]) => [q, Array.isArray(a) ? a.join("、") : String(a)]);
+    }
+  }
+  if (typeof input.tool_response === "string") return [...input.tool_response.matchAll(/"([^"]+)"\s*=\s*"([^"]*)"/g)].map((m) => [m[1], m[2]]);
+  return [];
+}
+
+const handedOver = (state) => state.status === "awaiting_approval" || state.status === "escalated";
+const say = (event, text) => out({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
+const rejectedNote = (v, comment) =>
+  `ハーネスが依頼者の判定を記録しました(バージョン ${v} を却下)。依頼者のコメント: 「${comment}」。コメントに沿ってドラフトを直し、検証にかけてください。前提が変わる指示なら、premise.md を直して確認を取り直してください。verdict コマンドは実行しないでください。`;
+
+// 引き渡したバージョンへの依頼者の判定を、選択肢への回答から直接記録する。コメントは、依頼者が書いた文字のまま。
+async function applyVerdict(id, input) {
+  const state = readState(id);
+  const hit = answerPairs(input).find(([q]) => VERDICT_QUESTION.test(q));
+  if (!hit) return;
+  const answer = hit[1].trim();
+  const label = Object.keys(VERDICT_LABELS).find((l) => answer.startsWith(l));
+  // 選択肢を選ばずに書かれた文字は、却下のコメントとして扱う。
+  const verdict = label ? VERDICT_LABELS[label] : "reject";
+  const comment = label ? answer.slice(label.length).replace(/^[\s:：、。,.\-—]+/, "").trim() : answer;
+  if (verdict === "reject" && !comment) {
+    state.rejectPending = true;
+    writeState(state);
+    return say("PostToolUse", `依頼者はバージョン ${state.v} の却下を選びました。直したい点はまだ書かれていません。直したい点を依頼者に尋ねて、そこで止まってください。依頼者の次の発言を、ハーネスが却下のコメントとしてそのまま記録します。verdict コマンドは実行しないでください。`);
+  }
+  const { recordVerdict } = await import("./gate.mjs");
+  recordVerdict(id, verdict, comment, "dialog");
+  if (verdict === "reject") return say("PostToolUse", rejectedNote(state.v, comment));
+  say("PostToolUse", `ハーネスが依頼者の判定を記録しました(バージョン ${state.v} を${verdict === "approve" ? "承認。これが最終版です" : "採用せず、実行を中止"})。verdict コマンドは実行しないでください。`);
+}
+
 // 依頼者が選択肢で答えた内容を、作成エージェントを介さずに実行へ反映する。
 async function applyAnswers(id, input) {
   const state = readState(id);
   if (state.sessionId !== input.session_id) return;
+  if (handedOver(state)) return applyVerdict(id, input);
   const answers = requesterAnswers(input);
   if (!answers.length) return;
   const notes = [];
@@ -114,16 +161,25 @@ async function applyAnswers(id, input) {
   if (notes.length) out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: `ハーネスが依頼者の回答を記録しました(${notes.join("、")})。` } });
 }
 
-// UserPromptSubmit: 依頼者の発言を、そのまま控える。何も出力しない(出力すると、作成エージェントの文脈に入る)。
-function prompt(input) {
+// UserPromptSubmit: 依頼者の発言を、そのまま控える。ふだんは何も出力しない(出力すると、作成エージェントの文脈に入る)。
+// 依頼者が却下を選んで、直したい点をまだ伝えていないときは、この発言を却下のコメントとして記録する。
+async function prompt(input) {
   if (input.agent_type || typeof input.prompt !== "string" || !input.prompt.trim() || !input.session_id) return;
   const file = promptFile(input.session_id);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ ts: new Date().toISOString(), text: input.prompt }));
+  const id = currentRunId();
+  if (!id) return;
+  const state = readState(id);
+  const text = input.prompt.trim();
+  if (state.sessionId !== input.session_id || !state.rejectPending || !handedOver(state) || text.startsWith("/")) return;
+  const { recordVerdict } = await import("./gate.mjs");
+  recordVerdict(id, "reject", text, "prompt");
+  say("UserPromptSubmit", rejectedNote(state.v, text));
 }
 
 // 実行を開始した直前の依頼者の発言を、依頼の原文として request.md に記録する。
-// 発言の控えがないとき(hook が呼ばれない環境)は、start に渡された文字列のままにする。
+// 発言の控えがないとき(hook が呼ばれない環境)は、request.md を作らず、原文がないことを記録に残す。
 function recordRequest(id, sessionId) {
   if (readLog(id).some((e) => e.type === "request")) return;
   const file = promptFile(sessionId);
@@ -133,16 +189,26 @@ function recordRequest(id, sessionId) {
     fs.rmSync(file, { force: true });
   }
   if (text) fs.writeFileSync(path.join(runDir(id), "request.md"), text + "\n");
-  appendLog(id, { type: "request", via: text ? "prompt" : "argument" });
+  appendLog(id, { type: "request", via: text ? "prompt" : "none" });
 }
 
-// PostToolUse: このセッションを実行に結び付ける。ドラフト(report.html)を書き換えたら、文章の機械検査の結果をその場で返す。
+// PostToolUse: このセッションを実行に結び付ける。ドラフト(report.html)を書き換えたら、テーマの style 要素を確かめ(なければ入れ直す)、機械検査の結果をその場で返す。
 async function post(input) {
   if (input.agent_type) return;
   const id = currentRunId();
   if (!id) return;
   const tool = input.tool_name;
   if (tool === "AskUserQuestion") return applyAnswers(id, input);
+  if (tool === "Agent" || tool === "Task") {
+    // 査読エージェントを起動したことを控える。完了の通知を待つ間は、Stop hook が終了を止めない。
+    const state = readState(id);
+    const gaveUp = state.reviewRetry && state.reviewRetry.v === state.seq && state.reviewRetry.count > 3;
+    if (input.tool_input && input.tool_input.subagent_type === REVIEWER && state.sessionId === input.session_id && state.pending && !gaveUp) {
+      state.reviewLaunched = state.seq;
+      writeState(state);
+    }
+    return;
+  }
   const bind = () => {
     const state = readState(id);
     if (state.sessionId !== input.session_id) {
@@ -163,32 +229,39 @@ async function post(input) {
     if (!target || norm(target) !== norm(report)) return;
     bind();
   }
-  // ドラフトの検査の件数を記録する。同じ内容は二度数えない。検証にかけた内容は数えない。
   if (!fs.existsSync(report)) return;
+  // テーマの style 要素が消えたり変わったりしていたら、ハーネスが入れ直す。書き込みは拒否しない(全体を書いた作業を無駄にしないため)。
+  const notes = [];
+  const emit = () => notes.length && out({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: notes.join("\n\n") } });
+  const html = fs.readFileSync(report, "utf8");
+  if (!themeIntact(html)) {
+    fs.writeFileSync(report, restoreTheme(html));
+    notes.push("report.html のテーマの style 要素(data-docloop-theme)がないか、内容が変わっていたので、ハーネスが theme/theme.css の内容を入れ直しました。ファイルが変わったので、続ける前に読み直してください。見た目は、この style 要素にある変数と部品で決めます。");
+  }
+  // ドラフトを機械検査にかけ、種類ごとの違反件数を記録する。検証時と同じ規則で、画面の画像だけ撮らない。
+  // 同じ内容は二度数えない。検証にかけた内容と、本文のない雛形は数えない。
   const hash = sha(report);
   const before = readState(id);
-  if (hash === before.lastHash || (before.draft && before.draft.hash === hash)) return;
-  const { runTextlint } = await import("./checks.mjs");
-  const errors = (await runTextlint(report)).filter((f) => f.severity === "error");
+  if (hash === before.lastHash || stillScaffold(before, report) || (before.draft && before.draft.hash === hash)) return emit();
   try {
     fs.mkdirSync(path.join(runDir(id), ".drafts"), { recursive: true });
     fs.mkdirSync(path.join(runDir(id), ".drafts", hash));
   } catch {
-    return; // 同じ内容を別の hook がすでに記録した
+    return emit(); // 同じ内容を別の hook がすでに記録した
   }
+  const { runMechanical } = await import("./checks.mjs");
+  const result = await runMechanical(report);
   const state = readState(id);
-  state.draft = { hash, errors: errors.length };
+  state.draft = { hash, counts: result.counts };
   writeState(state);
-  appendLog(id, { type: "draft", errors: errors.length });
-  if (!errors.length) return;
-  const lines = errors.slice(0, 8).map((f) => `- ${f.where}: ${f.message}${f.excerpt ? ` 「${f.excerpt}」` : ""}`);
-  if (errors.length > 8) lines.push(`- ほか ${errors.length - 8} 件`);
-  out({
-    hookSpecificOutput: {
-      hookEventName: "PostToolUse",
-      additionalContext: `文章の機械検査(textlint)で ${errors.length} 件の違反があります。検証にかける前に直してください。\n${lines.join("\n")}`,
-    },
-  });
+  appendLog(id, { type: "draft", counts: result.counts });
+  const total = CHECK_KINDS.reduce((a, k) => a + result.counts[k.id], 0);
+  if (total) {
+    const { formatViolations } = await import("./gate.mjs");
+    const byKind = CHECK_KINDS.map((k) => `${k.label} ${result.counts[k.id]} 件`).join("、");
+    notes.push(`機械検査で ${total} 件の違反があります(${byKind})。検証にかける前に直してください。\n${formatViolations(result.findings, 12, "")}`);
+  }
+  emit();
 }
 
 // Stop: ゲートを通らない限り終了させない。
@@ -214,6 +287,7 @@ async function subagentStop(input) {
   const count = (state.reviewRetry && state.reviewRetry.v === label ? state.reviewRetry.count : 0) + 1;
   const fresh = readState(id);
   fresh.reviewRetry = { v: label, count };
+  if (count > 3) fresh.reviewLaunched = null; // 結果を受け取れないまま終わった。待つのをやめ、ゲートがもう一度査読を求める
   writeState(fresh);
   if (count > 3) return;
   out({ decision: "block", reason: `査読の結果をまだ受け取れていません。次を直して review.json を書き直してください。\n- ${got.errors.join("\n- ")}` });

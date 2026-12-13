@@ -10,10 +10,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.env.DOCLOOP_RUNS = fs.mkdtempSync(path.join(os.tmpdir(), "docloop-test-"));
 
-let lib, gateMod;
+let lib, gateMod, themeMod, trendMod;
 before(async () => {
   lib = await import("../harness/lib.mjs");
   gateMod = await import("../harness/gate.mjs");
+  themeMod = await import("../harness/theme.mjs");
+  trendMod = await import("../harness/trend.mjs");
 });
 
 const check = (pass) => async () => ({
@@ -31,12 +33,14 @@ const check = (pass) => async () => ({
 const verify = (id, pass, source) => gateMod.gate(id, { mechanical: check(pass), source });
 
 function newRun({ confirm = true, ...opts } = {}) {
-  const state = lib.createRun({ request: "テスト依頼", slug: "t", ...opts });
+  const state = lib.createRun({ slug: "t", ...opts });
   const dir = lib.runDir(state.id);
   fs.writeFileSync(path.join(dir, "premise.md"), "# テスト文書の題\n\n## 読者\n部門長。\n\n## 求める判断\n試行を承認するか。\n");
   if (confirm) gateMod.confirmPremise(state.id, "test");
   return { id: state.id, dir };
 }
+// テーマ入りの雛形に、本文を入れた文書。
+const themedDoc = (body) => themeMod.scaffold().replace("<main>\n</main>", () => `<main>\n${body}\n</main>`);
 const writeDraft = (dir, text) => fs.writeFileSync(path.join(dir, "report.html"), `<html><body>${text}</body></html>`);
 // 査読エージェントの代わりに、査読中の控えへ review.json を書く。
 function writeReview(id, scores, { findings = [], extra = {} } = {}) {
@@ -117,6 +121,11 @@ test("引き渡しから承認まで", async () => {
   const handoff = await verify(id, true);
   assert.equal(handoff.stage, "handoff");
   assert.equal(handoff.allow, false);
+  assert.match(handoff.message, /AskUserQuestion で依頼者の判定を尋ねる。質問は「バージョン 1\.0\.0 を承認しますか\?」[^]*「承認」[^]*「却下」[^]*「中止」[^]*知らせが返らない場合[^]*だけ[^]*verdict approve\|reject\|abandon/);
+  // 判定を尋ねないまま終わろうとしたら、一度だけ止める。
+  const nudge = await verify(id, true, "stop");
+  assert.equal(nudge.stage, "verdict");
+  assert.equal(nudge.allow, false);
   assert.equal((await verify(id, true, "stop")).allow, true);
   assert.ok(fs.existsSync(path.join(dir, "trend.html")));
 
@@ -223,6 +232,7 @@ test("機械検査の違反は、なくなるまで自動修正する。安全�
   assert.equal(r.stage, "handoff");
   assert.match(r.message, new RegExp(`機械検査の違反が、自動修正を ${max} 回しても残っています。違反が残ったまま\\(機械検査は違反 3 件、査読はなし\\)、バージョン 1\\.0\\.0 として依頼者に引き渡し`));
   assert.equal(lib.readState(id).status, "escalated");
+  assert.equal((await verify(id, false, "stop")).stage, "verdict");
   assert.equal((await verify(id, false, "stop")).allow, true);
   gateMod.recordVerdict(id, "approve", "このまま受け入れる");
   const verdict = lib.readLog(id).find((e) => e.type === "verdict");
@@ -315,6 +325,7 @@ test("前提には題が要る。査読エージェントに渡すのは、前�
 
 test("推移レポート: 履歴は1つの表で、機械検査と査読を別の列に出す", async () => {
   const { id, dir } = newRun({ maxReviewFix: 2 });
+  fs.writeFileSync(path.join(dir, "request.md"), "テスト依頼\n");
   writeDraft(dir, "d1");
   await verify(id, false);
   writeDraft(dir, "d2");
@@ -326,10 +337,13 @@ test("推移レポート: 履歴は1つの表で、機械検査と査読を別�
   writeReview(id, 4);
   await verify(id, true);
   const html = fs.readFileSync(path.join(dir, "trend.html"), "utf8");
-  for (const word of ["バージョンの履歴", "機械検査(文章)の違反件数", "査読の採点", "機械検査の規則と結果", "バージョンごとの詳細", "違反 3 件", "文章 2、整合 1", "不合格 3.00", "合格 4.00", "対象なし", "3 以上", "4.0 以上"]) {
+  for (const word of ["バージョンの履歴", "機械検査の違反件数", "査読の採点", "機械検査の規則と結果", "バージョンごとの詳細", "違反 3 件", "文章 2、整合 1", "不合格 3.00", "合格 4.00", "対象なし", "3 以上", "4.0 以上"]) {
     assert.ok(html.includes(word), word);
   }
   for (const word of ["全実行の集計", "自動検査", "差し戻し", "読者評価", "書き手", "検証 0", "検証ごと", "決定論的", "AI の判断", "人の判断", "申告に基づく照合", 'class="note"']) assert.ok(!html.includes(word), `使わないもの: ${word}`);
+  // 違反件数のグラフは、機械検査の種類ごとに段を分ける。
+  assert.deepEqual([...html.matchAll(/<text class="panel"[^>]*>([^<]+)</g)].map((m) => m[1]), ["文章", "表示", "テーマ", "整合"]);
+  assert.ok(!html.includes("機械検査(文章)の違反件数"));
   // 履歴の行は文書だけ。1行が1つのバージョン。
   const ledger = html.slice(html.indexOf('<table class="ledger">'), html.indexOf("</table>", html.indexOf('<table class="ledger">')));
   assert.equal(ledger.split("<tr>").length - 1, 1 + 3, "見出し1行と、文書3行");
@@ -370,7 +384,7 @@ test("hook: セッションの結び付け、記録の保護、査読エージ�
   assert.equal(hook("guard", write(path.join(dir, "premise.md"))), null);
   assert.equal(hook("guard", write(path.join(dir, "state.json"), { session_id: "other" })), null);
 
-  for (const command of ['node harness/cli.mjs verdict approve "ok"', "node harness/cli.mjs confirm-premise", "node harness/cli.mjs pause"]) {
+  for (const command of ['node harness/cli.mjs verdict approve "ok"', "node harness/cli.mjs confirm-premise", "node harness/cli.mjs pause", "node harness/cli.mjs configure --review off"]) {
     assert.equal(hook("guard", { ...session, tool_name: "Bash", tool_input: { command } }).hookSpecificOutput.permissionDecision, "ask", command);
   }
   assert.equal(hook("guard", { ...session, tool_name: "Bash", tool_input: { command: "node harness/cli.mjs verify" } }), null);
@@ -391,15 +405,126 @@ test("hook: ドラフトの機械検査を記録する。同じ内容は二度�
   const session = { session_id: "d1" };
   const report = path.join(dir, "report.html");
   const write = { ...session, tool_name: "Write", tool_input: { file_path: report } };
-  fs.writeFileSync(report, '<html lang="ja"><body><p>工数を削減することができると考えられます。</p></body></html>');
-  const fed = hook("post", write);
-  assert.match(fed.hookSpecificOutput.additionalContext, /文章の機械検査\(textlint\)で 1 件の違反/);
-  assert.match(fed.hookSpecificOutput.additionalContext, /冗長/);
+  // ハーネスが置いた雛形は、ドラフトとして数えない。title だけを埋めた状態も同じ。
   assert.equal(hook("post", write), null);
+  fs.writeFileSync(report, themeMod.scaffold().replace("<title></title>", "<title>題だけ</title>"));
+  assert.equal(hook("post", write), null);
+  // 本文を書いたら、検証時と同じ機械検査の全種類にかける。
+  fs.writeFileSync(report, themedDoc("<p>工数を削減することができると考えられます。</p>"));
+  const fed = hook("post", write);
+  assert.match(fed.hookSpecificOutput.additionalContext, /機械検査で 4 件の違反があります\(文章 1 件、表示 3 件、テーマ 0 件、整合 0 件\)/);
+  assert.match(fed.hookSpecificOutput.additionalContext, /\[文章\].*冗長/);
+  assert.match(fed.hookSpecificOutput.additionalContext, /\[表示\] body: h1 がありません/);
+  assert.doesNotMatch(fed.hookSpecificOutput.additionalContext, /入れ直しました/);
+  assert.equal(hook("post", write), null, "同じ内容は二度数えない");
   // シェル経由の書き換えも拾う。
-  fs.writeFileSync(report, '<html lang="ja"><body><p>工数を削減できます。</p></body></html>');
-  assert.equal(hook("post", { ...session, tool_name: "Bash", tool_input: { command: "sed -i s/a/b/ report.html" } }), null);
-  assert.deepEqual(lib.readLog(id).filter((e) => e.type === "draft").map((d) => d.errors), [1, 0]);
+  fs.writeFileSync(report, themedDoc("<p>工数を削減できます。</p>"));
+  assert.match(hook("post", { ...session, tool_name: "Bash", tool_input: { command: "sed -i s/a/b/ report.html" } }).hookSpecificOutput.additionalContext, /文章 0 件、表示 3 件/);
+  // テーマにない色は、ドラフトの段階で返る。
+  fs.writeFileSync(report, themedDoc('<p style="color:#123456">色を直書きした文です。</p>'));
+  assert.match(hook("post", write).hookSpecificOutput.additionalContext, /テーマ 2 件[^]*\[テーマ\] ライト、ダーク: テーマにない色 rgb\(18, 52, 86\)/);
+  // テーマを消した書き換えは、ハーネスが入れ直して知らせる。
+  fs.writeFileSync(report, '<html lang="ja"><head><style>.own{display:grid}</style></head><body><p>工数を削減できます。</p></body></html>');
+  assert.match(hook("post", write).hookSpecificOutput.additionalContext, /ハーネスが theme\/theme\.css の内容を入れ直しました.*読み直して/);
+  const restored = fs.readFileSync(report, "utf8");
+  assert.equal(themeMod.themeIntact(restored), true);
+  assert.ok(restored.includes("<p>工数を削減できます。</p>") && restored.indexOf("data-docloop-theme") < restored.indexOf(".own{"), "本文と追加の CSS は残り、テーマはその前に入る");
+  const drafts = lib.readLog(id).filter((e) => e.type === "draft").map((d) => d.counts);
+  assert.deepEqual(drafts.map((c) => c.textlint), [1, 0, 0, 0]);
+  assert.deepEqual(drafts.map((c) => c.theme), [0, 0, 2, 0]);
+});
+
+test("hook: 査読エージェントの完了を待つ間は、終了を止めない", async () => {
+  const { id, dir } = newRun();
+  const session = { session_id: "w1" };
+  hook("post", { ...session, tool_name: "Bash", tool_input: { command: "node harness/cli.mjs start --slug t" } });
+  writeDraft(dir, "d1");
+  const asked = await verify(id, true);
+  assert.equal(asked.stage, "review");
+  assert.match(asked.message, /doc-reviewer サブエージェントを起動し、完了の通知を待ってください。[^]*完了の通知が来たら、もう一度/);
+  assert.ok(!/バックグラウンド/.test(asked.message));
+  // 起動する前は、終了を止める。別のサブエージェントや、別のセッションの起動は数えない。
+  assert.equal((await verify(id, true, "stop")).allow, false);
+  const launch = (type) => ({ ...session, tool_name: "Agent", tool_input: { subagent_type: type, prompt: "p" } });
+  hook("post", launch("Explore"));
+  hook("post", { ...launch("doc-reviewer"), session_id: "other" });
+  assert.equal((await verify(id, true, "stop")).allow, false);
+  // 査読エージェントを起動したら、完了を待つ間は止めない。verify を打てば、まだ査読がないことを返す。
+  assert.equal(hook("post", launch("doc-reviewer")), null);
+  const waiting = await verify(id, true, "stop");
+  assert.equal(waiting.allow, true);
+  assert.equal(waiting.stage, "review-wait");
+  assert.equal((await verify(id, true)).stage, "review");
+  // 結果を取り込んだら、先へ進む。
+  writeReview(id, 4);
+  assert.equal((await verify(id, true, "stop")).stage, "handoff");
+
+  // 結果を受け取れないまま査読エージェントが終わったら、待つのをやめる。
+  const b = newRun();
+  hook("post", { ...session, tool_name: "Bash", tool_input: { command: "node harness/cli.mjs start --slug t" } });
+  writeDraft(b.dir, "d1");
+  await verify(b.id, true);
+  hook("post", launch("doc-reviewer"));
+  assert.equal((await verify(b.id, true, "stop")).allow, true);
+  for (let i = 0; i < 4; i++) hook("subagent-stop", { agent_type: "doc-reviewer" });
+  assert.equal((await verify(b.id, true, "stop")).allow, false);
+});
+
+test("hook: 依頼者の判定は、選択肢への回答から直接記録する", async () => {
+  const session = { session_id: "v1" };
+  const handed = async () => {
+    const run = newRun({ review: "off" });
+    hook("post", { ...session, tool_name: "Bash", tool_input: { command: "node harness/cli.mjs start --slug t" } });
+    writeDraft(run.dir, "d1");
+    assert.equal((await verify(run.id, true)).stage, "handoff");
+    return run;
+  };
+  const question = "バージョン 1.0.0 を承認しますか?";
+  const ask = (answers) => ({
+    ...session,
+    tool_name: "AskUserQuestion",
+    tool_input: { questions: [{ question, header: "判定", options: [{ label: "承認" }, { label: "却下" }, { label: "中止" }] }] },
+    tool_response: { questions: [], answers },
+  });
+  const verdicts = (id) => lib.readLog(id).filter((e) => e.type === "verdict").map((e) => [e.verdict, e.comment, e.via, e.v]);
+
+  // 承認。尋ねたことを控えるので、終了は止めない。
+  const a = await handed();
+  assert.equal(hook("guard", ask({})), null);
+  assert.equal(lib.readState(a.id).verdictAsked, true);
+  assert.match(hook("post", ask({ [question]: "承認" })).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を承認。これが最終版です[^]*verdict コマンドは実行しない/);
+  assert.equal(lib.readState(a.id).status, "approved");
+  assert.deepEqual(verdicts(a.id), [["approve", "", "dialog", "1.0.0"]]);
+
+  // 判定の質問でない回答と、別のセッションの回答は、判定にしない。
+  const b = await handed();
+  assert.equal(hook("post", ask({ "ほかに知りたいことは?": "承認" })), null);
+  assert.equal(hook("post", { ...ask({ [question]: "承認" }), session_id: "other" }), null);
+  assert.equal(lib.readState(b.id).status, "awaiting_approval");
+  // その他の欄に書かれた文字は、却下のコメントとして、そのまま記録する。
+  const typed = "3章の表を、費用の順に並べ替えて";
+  assert.match(hook("post", ask({ [question]: typed })).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を却下[^]*依頼者のコメント: 「3章の表を、費用の順に並べ替えて」/);
+  assert.deepEqual(verdicts(b.id), [["reject", typed, "dialog", "1.0.0"]]);
+  assert.equal(lib.readState(b.id).status, "active");
+
+  // 「却下」を選んだだけなら、次の発言を却下のコメントとして記録する。
+  const c = await handed();
+  assert.match(hook("post", ask({ [question]: "却下" })).hookSpecificOutput.additionalContext, /直したい点を依頼者に尋ねて、そこで止まってください/);
+  assert.deepEqual(verdicts(c.id), []);
+  assert.equal(hook("prompt", { ...session, prompt: "/help" }), null);
+  assert.equal(hook("prompt", { session_id: "other", prompt: "別のセッションの発言" }), null);
+  const said = "結論を冒頭に移して。\n数値は表にまとめる";
+  assert.match(hook("prompt", { ...session, prompt: said }).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を却下/);
+  assert.deepEqual(verdicts(c.id), [["reject", said, "prompt", "1.0.0"]]);
+  // 記録した後の発言は、判定にしない。
+  assert.equal(hook("prompt", { ...session, prompt: "ありがとう" }), null);
+  assert.equal(verdicts(c.id).length, 1);
+
+  // 中止。
+  const d = await handed();
+  hook("post", ask({ [question]: "中止" }));
+  assert.equal(lib.readState(d.id).status, "abandoned");
+  assert.deepEqual(verdicts(d.id), [["abandon", "", "dialog", "1.0.0"]]);
 });
 
 test("hook: 依頼の原文は、依頼者の発言から記録する", () => {
@@ -417,11 +542,12 @@ test("hook: 依頼の原文は、依頼者の発言から記録する", () => {
   hook("post", { session_id: "r1", tool_name: "Bash", tool_input: { command: "node harness/cli.mjs verify" } });
   assert.match(fs.readFileSync(path.join(a.dir, "request.md"), "utf8"), /来期の研修計画を、部門長に提案する/);
 
-  // 発言の控えがないときは、start に渡された文字列のまま。
+  // 発言の控えがないときは、request.md を作らない。レポートの「依頼」は「—」になる。
   const b = newRun();
-  hook("post", { session_id: "r2", tool_name: "Bash", tool_input: { command: 'node harness/cli.mjs start "x"' } });
-  assert.equal(fs.readFileSync(path.join(b.dir, "request.md"), "utf8"), "テスト依頼\n");
-  assert.equal(lib.readLog(b.id).find((e) => e.type === "request").via, "argument");
+  hook("post", { session_id: "r2", tool_name: "Bash", tool_input: { command: "node harness/cli.mjs start --slug t" } });
+  assert.ok(!fs.existsSync(path.join(b.dir, "request.md")));
+  assert.equal(lib.readLog(b.id).find((e) => e.type === "request").via, "none");
+  assert.match(trendMod.renderTrend(b.id), /<dt>依頼<\/dt><dd><span class="sub">—<\/span><\/dd>/);
 });
 
 test("hook: 選択肢への依頼者の回答から、前提の確認と進め方を記録する", () => {
@@ -456,4 +582,32 @@ test("hook: 選択肢への依頼者の回答から、前提の確認と進め�
   const t = lib.readState(b.id);
   assert.ok(t.premise);
   assert.equal(t.reviewMode, "off");
+});
+
+test("テーマ: 開始時に雛形を置く。雛形のままでは検証に進まない", async () => {
+  const { id, dir } = newRun({ review: "off" });
+  const report = path.join(dir, "report.html");
+  assert.equal(themeMod.themeIntact(fs.readFileSync(report, "utf8")), true);
+  const r = await verify(id, true);
+  assert.equal(r.stage, "draft");
+  assert.match(r.message, /雛形のまま/);
+  fs.writeFileSync(report, themeMod.scaffold().replace("<title></title>", "<title>題だけ</title>"));
+  assert.equal((await verify(id, true)).stage, "draft", "title だけを埋めた状態も、雛形のまま");
+  assert.equal(lib.readState(id).seq, 0);
+});
+
+test("hook: テーマを消す書き込みは拒否しない。テーマの値を書き換えても、書き込みの直後に元へ戻る。実行中は theme/ を変えられない", () => {
+  const { id, dir } = newRun({ review: "off" });
+  const session = { session_id: "t1" };
+  const report = path.join(dir, "report.html");
+  hook("post", { ...session, tool_name: "Bash", tool_input: { command: 'node harness/cli.mjs start "x"' } });
+  const guard = (tool, file, tool_input = {}) => hook("guard", { ...session, tool_name: tool, tool_input: { file_path: file, ...tool_input } });
+  assert.equal(guard("Write", report, { content: "<html><head></head><body><p>本文です。</p></body></html>" }), null, "テーマのない全文の書き込みも通す");
+  assert.equal(guard("Edit", report, { old_string: "--radius: 0.625rem;", new_string: "--radius: 0;" }), null);
+  fs.writeFileSync(report, themedDoc("<p>本文です。</p>").replace("--radius: 0.625rem;", "--radius: 0;"));
+  const fed = hook("post", { ...session, tool_name: "Edit", tool_input: { file_path: report } });
+  assert.match(fed.hookSpecificOutput.additionalContext, /入れ直しました/);
+  assert.equal(fs.readFileSync(report, "utf8"), themedDoc("<p>本文です。</p>"));
+  assert.equal(guard("Edit", path.join(root, "theme", "theme.css"), { old_string: "a", new_string: "b" }).hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(lib.readState(id).sessionId, "t1");
 });

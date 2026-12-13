@@ -8,7 +8,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const VERDICTS = { approve: "承認", reject: "却下", abandon: "打ち切り" };
 const SEVERITY = { must: "修正必須", should: "修正推奨" };
 const kindLabel = (id) => (CHECK_KINDS.find((k) => k.id === id) || {}).label || id;
-const violations = (counts) => CHECK_KINDS.reduce((a, k) => a + counts[k.id], 0);
+const violations = (counts) => CHECK_KINDS.reduce((a, k) => a + (counts[k.id] || 0), 0);
+// ドラフトの機械検査の、種類ごとの違反件数。全種類を検査するようになる前の記録は、文章の件数だけを持つ。
+const draftCounts = (e) => e.counts || { textlint: e.errors };
 const time = (ts) => new Date(ts).toLocaleTimeString("ja-JP", { hour12: false });
 const dateTime = (ts) => new Date(ts).toLocaleString("ja-JP", { hour12: false });
 
@@ -20,7 +22,7 @@ const comment = (h) => (h.comment && h.comment.trim() !== VERDICTS[h.verdict] ? 
 const dash = '<span class="sub">—</span>';
 
 // 検証にかけた文書を、起きた順に並べる。番号が決まったものがバージョン。
-// drafts は、その文書を検証にかけるまでの、ドラフトの機械検査(文章)の違反件数。
+// drafts は、その文書を検証にかけるまでの、ドラフトの機械検査の違反件数。
 function collect(id) {
   const state = readState(id);
   const log = readLog(id);
@@ -28,7 +30,7 @@ function collect(id) {
   const docs = [];
   let drafts = [];
   for (const m of log) {
-    if (m.type === "draft") drafts.push(m.errors);
+    if (m.type === "draft") drafts.push(violations(draftCounts(m)));
     if (m.type !== "mechanical") continue;
     const ver = log.find((e) => e.type === "version" && e.seq === m.seq) || null;
     const discarded = log.some((e) => e.type === "discarded" && e.seq === m.seq);
@@ -70,7 +72,7 @@ function ledgerRow(d) {
   if (d.reached === "requester") {
     const verdict = d.verdicts[d.verdicts.length - 1];
     const kind = { approve: "good", reject: "bad", abandon: "none" };
-    requester = `${d.limit ? `<span class="chip">${d.limit === "mechanical" ? "機械検査の違反が残る" : d.limit === "review" ? "査読の自動修正の上限" : "上限到達"}</span>` : ""}${verdict ? mark(kind[verdict.verdict], VERDICTS[verdict.verdict], comment(verdict)) : '<span class="sub">判定待ち</span>'}`;
+    requester = `${d.limit ? `<span class="chip">${d.limit === "mechanical" ? "機械検査の違反が残る" : d.limit === "review" ? "査読の自動修正の上限" : "上限到達"}</span>` : ""}${verdict ? `${mark(kind[verdict.verdict], VERDICTS[verdict.verdict])}${comment(verdict) ? `<span class="said">${esc(comment(verdict))}</span>` : ""}` : '<span class="sub">判定待ち</span>'}`;
   }
   return `<tr><th scope="row" class="ver">${d.v ? esc(d.v) : dash}</th><td class="num">${esc(time(d.ts))}</td><td>${draftCell(d.drafts)}</td><td>${mech}</td><td>${review}</td><td class="wrap">${requester}</td></tr>`;
 }
@@ -78,7 +80,7 @@ function ledgerRow(d) {
 function ledger(docs, openDrafts) {
   const rows = docs.map(ledgerRow);
   if (openDrafts.length) rows.push(`<tr><th scope="row" class="ver"><span class="sub">ドラフト</span></th><td></td><td>${draftCell(openDrafts)}</td><td>${dash}</td><td>${dash}</td><td>${dash}</td></tr>`);
-  return `<div class="scroll"><table class="ledger"><thead><tr><th>バージョン<span class="unit">依頼者.査読.機械検査</span></th><th class="num">時刻</th><th>ドラフトの機械検査<span class="unit">文章</span></th><th>検証時の機械検査</th><th>査読</th><th>依頼者</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  return `<div class="scroll"><table class="ledger"><thead><tr><th>バージョン<span class="unit">依頼者.査読.機械検査</span></th><th class="num">時刻</th><th>ドラフトの機械検査</th><th>検証時の機械検査</th><th>査読</th><th>依頼者</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 // 目盛りが4等分で整数になる上限を選ぶ。
@@ -88,44 +90,62 @@ function niceMax(v) {
   }
 }
 
-// 機械検査(文章)の違反件数を、検査のたびに1点ずつ並べる。ドラフトの検査も検証時の検査も、同じ textlint の件数。
-// 検証にかけた点には、バージョンの番号を添える。
-function textlintChart(log, docs) {
+// 機械検査の違反件数を、検査のたびに1点ずつ並べる。ドラフトの検査も検証時の検査も、同じ規則の件数。
+// 種類ごとに段を分け、縦の目盛りは全段で同じにする。検証にかけた点には、バージョンの番号を添える。
+function violationsChart(log, docs) {
   const events = [];
   for (const e of log) {
-    if (e.type === "draft") events.push({ n: e.errors, doc: null });
-    if (e.type === "mechanical") events.push({ n: e.counts.textlint, doc: docs.find((d) => d.seq === e.seq) });
+    if (e.type === "draft") events.push({ counts: draftCounts(e), doc: null });
+    if (e.type === "mechanical") events.push({ counts: e.counts, doc: docs.find((d) => d.seq === e.seq) });
   }
   if (events.length < 2) return "";
-  const W = 560, H = 250, left = 34, right = 16, top = 44, bottom = 28;
-  const plotW = W - left - right, plotH = H - top - bottom;
-  const max = niceMax(Math.max(...events.map((e) => e.n), 1));
-  const y = (v) => top + plotH - (v / max) * plotH;
+  const value = (e, k) => (typeof e.counts[k.id] === "number" ? e.counts[k.id] : null);
+  const W = 560, left = 64, right = 16, top = 44, panelH = 46, gap = 20, bottom = 28;
+  const H = top + CHECK_KINDS.length * panelH + (CHECK_KINDS.length - 1) * gap + bottom;
+  const plotW = W - left - right;
+  const max = niceMax(Math.max(1, ...events.flatMap((e) => CHECK_KINDS.map((k) => value(e, k) || 0))));
   const band = plotW / events.length;
   const x = (i) => left + band * i + band / 2;
+  const floor = top + CHECK_KINDS.length * panelH + (CHECK_KINDS.length - 1) * gap;
   let svg = "";
-  for (let i = 0; i <= 4; i++) {
-    const v = (max / 4) * i;
-    svg += `<line class="${i === 0 ? "axis" : "grid"}" x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}"/><text class="tick" x="${left - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-  }
-  const every = Math.ceil(events.length / 10);
-  events.forEach((e, i) => {
-    if (i % every === 0 || i === events.length - 1) svg += `<text class="tick" x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`;
-  });
   let nth = 0;
   events.forEach((e, i) => {
     if (!e.doc || !e.doc.v) return;
     const row = nth++ % 2; // 隣り合う番号が重ならないよう、2段に振り分ける
-    svg += `<line class="ref" x1="${x(i)}" x2="${x(i)}" y1="${top - 8 - row * 15}" y2="${top + plotH}"/><text class="tick" x="${x(i)}" y="${top - 12 - row * 15}" text-anchor="middle">${esc(e.doc.v)}</text>`;
+    svg += `<line class="ref" x1="${x(i)}" x2="${x(i)}" y1="${top - 8 - row * 15}" y2="${floor}"/><text class="tick" x="${x(i)}" y="${top - 12 - row * 15}" text-anchor="middle">${esc(e.doc.v)}</text>`;
   });
-  svg += `<polyline class="line" points="${events.map((e, i) => `${x(i)},${y(e.n)}`).join(" ")}"/>`;
+  CHECK_KINDS.forEach((k, p) => {
+    const base = top + p * (panelH + gap) + panelH;
+    const y = (v) => base - (v / max) * (panelH - 8);
+    svg += `<text class="panel" x="0" y="${base - panelH / 2 + 4}">${esc(k.label)}</text>`;
+    svg += `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(max)}" y2="${y(max)}"/><text class="tick" x="${left - 8}" y="${y(max) + 4}" text-anchor="end">${max}</text>`;
+    svg += `<line class="axis" x1="${left}" x2="${W - right}" y1="${base}" y2="${base}"/><text class="tick" x="${left - 8}" y="${base + 4}" text-anchor="end">0</text>`;
+    // 件数の分かっている点だけを結ぶ。
+    let run = [];
+    const flush = () => { if (run.length > 1) svg += `<polyline class="line" points="${run.join(" ")}"/>`; run = []; };
+    const known = events.map((e) => value(e, k));
+    const peak = Math.max(0, ...known.filter((v) => v !== null));
+    let labelled = false;
+    known.forEach((v, i) => {
+      if (v === null) return flush();
+      run.push(`${x(i)},${y(v)}`);
+    });
+    flush();
+    known.forEach((v, i) => {
+      if (v === null) return;
+      svg += `<circle class="dot" cx="${x(i)}" cy="${y(v)}" r="${events.length > 24 ? 3 : 4}"/>`;
+      if (v > 0 && v === peak && !labelled) { labelled = true; svg += `<text class="value" x="${x(i)}" y="${y(v) - 9}" text-anchor="middle">${v}</text>`; }
+    });
+  });
+  const every = Math.ceil(events.length / 10);
   events.forEach((e, i) => {
-    svg += `<circle class="dot" cx="${x(i)}" cy="${y(e.n)}" r="${events.length > 24 ? 3 : 4}"/>`;
-    if (i === 0) svg += `<text class="value" x="${x(i)}" y="${y(e.n) - 10}" text-anchor="middle">${e.n}</text>`;
-    const tip = `${i + 1} 回目|${e.doc ? `検証時(${e.doc.name})` : "ドラフト"}|違反 ${e.n} 件`;
-    svg += `<rect class="hit" x="${left + band * i}" y="${top}" width="${band}" height="${plotH}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip.replace(/\|/g, "、"))}"/>`;
+    if (i % every === 0 || i === events.length - 1) svg += `<text class="tick" x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`;
+    const parts = CHECK_KINDS.map((k) => `${k.label} ${value(e, k) === null ? "—" : `${value(e, k)} 件`}`);
+    const tip = `${i + 1} 回目|${e.doc ? `検証時(${e.doc.name})` : "ドラフト"}|${parts.join("|")}`;
+    svg += `<rect class="hit" x="${left + band * i}" y="${top}" width="${band}" height="${floor - top}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip.replace(/\|/g, "、"))}"/>`;
   });
-  return `<section><h2>機械検査(文章)の違反件数<span class="of">検査 ${events.length} 回</span></h2><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="機械検査(文章)の違反件数。検査 ${events.length} 回、${events[0].n} 件から ${events[events.length - 1].n} 件">${svg}</svg></section>`;
+  const total = (e) => violations(e.counts);
+  return `<section><h2>機械検査の違反件数<span class="of">検査 ${events.length} 回</span></h2><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="機械検査の違反件数。種類ごとの推移。検査 ${events.length} 回、合計 ${total(events[0])} 件から ${total(events[events.length - 1])} 件">${svg}</svg></section>`;
 }
 
 // 査読の採点。行は観点、列は査読に進んだ文書。合格の条件も、同じ表の列として持つ。
@@ -204,7 +224,7 @@ export function renderTrend(id) {
     ["開始", esc(dateTime(state.createdAt))],
     ["状態", esc(statusLabel(state, rejects > 0))],
     ["査読", `${REVIEW_MODES[state.reviewMode]}${state.reviewMode === "gate" ? `(自動修正 ${state.maxReviewFix} 回まで)` : ""}`],
-    ["依頼", '<a href="request.md">request.md</a>'],
+    ["依頼", fs.existsSync(path.join(dir, "request.md")) ? '<a href="request.md">request.md</a>' : dash],
     ["前提", `<a href="premise.md">premise.md</a>、${premise ? `依頼者が確認 ${esc(time(premise.ts))}` : "依頼者は未確認"}`],
     ...(stalled ? [["ゲートの解除", `${stalled} 回`]] : []),
     ["記録", '<a href="log.jsonl">log.jsonl</a>'],
@@ -215,7 +235,7 @@ export function renderTrend(id) {
     { label: "査読の平均点", value: reviewed.length ? reviewed[reviewed.length - 1].review.average.toFixed(2) : "—", sub: reviewed.length > 1 ? `最初は ${reviewed[0].review.average.toFixed(2)}` : state.reviewMode === "off" ? "査読なし" : "" },
     { label: "依頼者の判定", value: lastVerdict ? VERDICTS[lastVerdict.verdict] : "—", sub: rejects ? `却下 ${rejects} 回` : "" },
   ];
-  const pair = [textlintChart(log, docs), reviewTable(reviewed, config)].filter(Boolean);
+  const pair = [violationsChart(log, docs), reviewTable(reviewed, config)].filter(Boolean);
   const details = docs.filter((d) => d.folder);
 
   return `<!doctype html>
@@ -256,7 +276,8 @@ thead th{font-size:12px;color:var(--ink2);border-bottom-color:var(--ink);vertica
 td.low{font-weight:700}
 tr.total th,tr.total td{border-bottom:0}
 .ver{font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:.02em}
-.ledger td.wrap{white-space:normal;min-width:13em}
+.ledger td.wrap{white-space:normal;min-width:18em}
+.said{display:block;margin-top:4px;max-width:30em;color:var(--ink2);font-size:13px;line-height:1.6}
 .rules th[scope=row]{white-space:normal}.rules td:first-child{color:var(--ink2)}
 .mark{display:inline-flex;align-items:center;gap:6px}
 .mark i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;color:#fff;font-size:10px;font-style:normal;font-weight:700;flex:none}
@@ -264,7 +285,7 @@ tr.total th,tr.total td{border-bottom:0}
 .chip{display:inline-block;border:1px solid var(--axis);border-radius:3px;padding:0 6px;margin-right:8px;font-size:12px;line-height:1.6;color:var(--ink2);white-space:nowrap}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .grid{stroke:var(--rule);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}
-.tick{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}.value{fill:var(--ink);font-size:13px;font-weight:600}
+.tick{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}.panel{fill:var(--ink);font-size:12px;font-weight:600}.value{fill:var(--ink);font-size:13px;font-weight:600}
 .line{fill:none;stroke:var(--s1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .dot{fill:var(--s1);stroke:var(--surface);stroke-width:2}
 .ref{stroke:var(--axis);stroke-width:1;stroke-dasharray:3 3}

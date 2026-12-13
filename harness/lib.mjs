@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { scaffold } from "./theme.mjs";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -34,6 +35,7 @@ export const CRITERIA = [
 export const CHECK_KINDS = [
   { id: "textlint", label: "文章" },
   { id: "render", label: "表示" },
+  { id: "theme", label: "テーマ" },
   { id: "consistency", label: "整合" },
 ];
 
@@ -111,6 +113,17 @@ export function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 16);
 }
 
+// 依頼者の判定の尋ね方。質問はこの言い回しを含み、選択肢の名前はこのとおりにする。hook が回答から読み取る。
+export const VERDICT_QUESTION = /承認しますか/;
+export const VERDICT_LABELS = { 承認: "approve", 却下: "reject", 中止: "abandon" };
+
+// ハーネスが置いた雛形のままか。title だけを埋めた状態も、まだ本文がないので雛形のままとして扱う。
+export function stillScaffold(state, file) {
+  if (!state.scaffoldHash || !fs.existsSync(file)) return false;
+  const html = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n").replace(/<title>[^<]*<\/title>/, "<title></title>");
+  return crypto.createHash("sha256").update(html).digest("hex").slice(0, 16) === state.scaffoldHash;
+}
+
 // バージョンは、検証にかけた時点の文書の控え。番号は3桁で、その文書がどこで止まったかを表す。
 //   1桁目: 依頼者に引き渡された
 //   2桁目: 査読で不合格になり、自動修正に回った
@@ -150,7 +163,7 @@ export function premiseHash(id) {
   return fs.existsSync(file) ? sha(file) : null;
 }
 
-export function createRun({ request, slug, review, maxReviewFix }) {
+export function createRun({ slug, review, maxReviewFix } = {}) {
   const config = loadConfig();
   const reviewMode = normalizeMode(review ?? config.review);
   const now = new Date();
@@ -160,7 +173,7 @@ export function createRun({ request, slug, review, maxReviewFix }) {
   let id = `${stamp}-${safe}`;
   for (let n = 2; fs.existsSync(runDir(id)); n++) id = `${stamp}-${safe}-${n}`;
   fs.mkdirSync(path.join(runDir(id), "versions"), { recursive: true });
-  fs.writeFileSync(path.join(runDir(id), "request.md"), request.trim() + "\n");
+  fs.writeFileSync(path.join(runDir(id), "report.html"), scaffold());
   const state = {
     id,
     createdAt: now.toISOString(),
@@ -174,6 +187,7 @@ export function createRun({ request, slug, review, maxReviewFix }) {
     stopped: null, // 最後のバージョンが止まった場所("mechanical" か "review")。自動修正の対象
     fixes: { mechanical: 0, review: 0 },
     limit: null, // 最後の引き渡しの後に、自動修正に回した回数
+    scaffoldHash: sha(path.join(runDir(id), "report.html")), // ハーネスが置いた雛形の内容。本文を書くまでは、ドラフトとして扱わない
     lastHash: null, // 最後に検証にかけた文書の内容
     mechanical: null, // 最後の控えの、機械検査の結果
     review: null, // 最後の控えの、査読の結果

@@ -6,7 +6,8 @@
 // 検証にかけた文書の控えがバージョンになる。番号は3桁で、どこで止まったかで決まる(lib.mjs の nextVersion)。
 import fs from "node:fs";
 import path from "node:path";
-import { CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readState, runDir, sha, versionDir, writeState } from "./lib.mjs";
+import { CHECK_KINDS, CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readState, runDir, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
+// 判定の質問と選択肢の名前(VERDICT_QUESTION、VERDICT_LABELS)は lib.mjs にあり、hook が回答の読み取りに使う。
 import { runMechanical } from "./checks.mjs";
 import { writeTrend } from "./trend.mjs";
 
@@ -21,7 +22,7 @@ const severityLabel = (s) => (s === "must" ? "修正必須" : "修正推奨");
 
 // 機械検査の結果の言い方。合否ではなく、違反の件数で言う。
 function mechanicalText(m) {
-  const n = m.counts.textlint + m.counts.render + m.counts.consistency;
+  const n = CHECK_KINDS.reduce((a, k) => a + (m.counts[k.id] || 0), 0);
   return n === 0 ? "違反なし" : m.pass ? `違反 ${n} 件(許容内)` : `違反 ${n} 件`;
 }
 
@@ -33,13 +34,13 @@ function reviewText(state) {
   return `査読は${r.pass ? "合格" : "不合格"}(平均 ${r.average}、修正必須 ${r.must} 件、修正推奨 ${r.findings.length - r.must} 件)${state.reviewMode === "advisory" ? "。査読は示唆の扱いで、引き渡しの条件にしていません" : ""}`;
 }
 
-function formatViolations(findings, limit = 15) {
+export function formatViolations(findings, limit = 15, rest = "(checks.json に全件あります)") {
   const errors = findings.filter((f) => f.severity === "error");
   const lines = errors.slice(0, limit).map((f) => {
-    const tag = f.category === "textlint" ? "文章" : f.category === "render" ? "表示" : "整合";
+    const tag = (CHECK_KINDS.find((k) => k.id === f.category) || {}).label || f.category;
     return `- [${tag}] ${f.where}: ${f.message}${f.excerpt ? ` 「${f.excerpt}」` : ""}`;
   });
-  if (errors.length > limit) lines.push(`- ほか ${errors.length - limit} 件(checks.json に全件あります)`);
+  if (errors.length > limit) lines.push(`- ほか ${errors.length - limit} 件${rest}`);
   return lines.join("\n");
 }
 
@@ -121,11 +122,11 @@ function reviewRequest(id, state) {
   const dir = versionDir(id, state.v);
   return [
     `機械検査は${mechanicalText(state.mechanical)}でした。次は査読です。この文書のバージョンの番号は、査読の結果が出てから決まります。`,
-    "doc-reviewer サブエージェントを、完了を待つ形で起動し(バックグラウンドにしない)、次の3つのパスだけを渡してください。経緯、意図、前回の査読結果は伝えないでください。",
+    "doc-reviewer サブエージェントを起動し、完了の通知を待ってください。渡すのは次の3つのパスだけです。経緯、意図、前回の査読結果は伝えないでください。",
     `- 依頼者が確認した前提: ${rel(path.join(runDir(id), "premise.md"))}`,
     `- 査読する文書: ${rel(path.join(dir, "report.html"))}(画面: ${rel(path.join(dir, "desktop.jpg"))}、${rel(path.join(dir, "mobile.jpg"))})`,
     `- 結果の書き出し先: ${rel(path.join(dir, "review.json"))}`,
-    "査読が終わったら、もう一度 `node harness/cli.mjs verify` を実行してください。",
+    "完了の通知が来たら、もう一度 `node harness/cli.mjs verify` を実行してください。",
   ].join("\n");
 }
 
@@ -136,7 +137,7 @@ function autofixMessage(id, state) {
     const checks = JSON.parse(fs.readFileSync(path.join(versionDir(id, state.v), "checks.json"), "utf8"));
     const c = state.mechanical.counts;
     return [
-      `バージョン ${state.v}: 機械検査で違反が見つかりました(文章 ${c.textlint} 件、表示 ${c.render} 件、整合 ${c.consistency} 件)。自動修正してください。`,
+      `バージョン ${state.v}: 機械検査で違反が見つかりました(${CHECK_KINDS.map((k) => `${k.label} ${c[k.id] || 0} 件`).join("、")})。自動修正してください。`,
       formatViolations(checks.findings),
       `report.html を直し、changelog.md に対応を書いてから、${verify}機械検査の違反は、なくなるまで直します(この回を含めてあと ${loadConfig().maxMechanicalFix - state.fixes.mechanical + 1} 回で消えなければ、違反が残ったまま依頼者に引き渡します)。`,
     ].join("\n");
@@ -147,6 +148,17 @@ function autofixMessage(id, state) {
     `バージョン ${state.v}: 機械検査は${mechanicalText(state.mechanical)}でしたが、査読で不合格です(平均 ${r.average}${r.must ? `、修正必須 ${r.must} 件` : ""}${low.length ? `、点数が足りない観点: ${low.join("、")}` : ""})。自動修正してください。`,
     ...r.findings.map((f) => `- [${severityLabel(f.severity)}] ${f.where}: ${f.problem} → ${f.fix}`),
     `「修正必須」の指摘はすべて直し、「修正推奨」の指摘は無理なく直せるものだけ直してください。指摘のない部分は作り直さず、changelog.md に対応を書いてから、${verify}査読の不合格による自動修正は、この回を含めて残り ${state.maxReviewFix - state.fixes.review + 1} 回。`,
+  ].join("\n");
+}
+
+// 判定の尋ね方。選択肢の名前は、ハーネスが回答から読み取る。
+function verdictAsk(state) {
+  return [
+    `報告のあと、AskUserQuestion で依頼者の判定を尋ねる。質問は「バージョン ${state.v} を承認しますか?」、見出しは「判定」。選択肢は次の3つで、名前と説明はこのとおりにする。`,
+    "   - 「承認」: 説明「このバージョンを最終版にします。」",
+    "   - 「却下」: 説明「直したい点を、その他の欄に書いてください。選ぶだけでも構いません。その場合は、次の発言で伝えてください。」",
+    "   - 「中止」: 説明「文書を採用せず、この実行を終えます。」",
+    "   回答は、ハーネスが直接読んで記録し、記録したことを知らせる。知らせが返らない場合(選択肢で尋ねられない環境を含む)だけ、依頼者の返事を受けてから `node harness/cli.mjs verdict approve|reject|abandon \"コメント\"` を実行する(依頼者に許可の確認が出ます)。",
   ].join("\n");
 }
 
@@ -169,7 +181,7 @@ function handoffMessage(id, state) {
     limit
       ? "2. 残っている問題を、機械検査の違反と査読の指摘に分けて依頼者に伝え、このまま受け入れるか(approve)、指示を付けて続けるか(reject)、打ち切るか(abandon)を尋ねる。"
       : `2. 文書と推移を3〜5行で依頼者に報告し、${r && r.findings.length ? "査読の指摘を重さの順に伝えたうえで、" : ""}承認か却下かを尋ねる。機械検査の結果と査読の結果は、分けて伝える。`,
-    '3. 返事を受けてから `node harness/cli.mjs verdict approve|reject|abandon "コメント"` で記録する。返事を待たずに記録しない。',
+    `3. ${verdictAsk(state)}`,
   ].join("\n");
 }
 
@@ -218,6 +230,9 @@ export async function gate(id, { mechanical = runMechanical, source = "cli" } = 
   }
   if (!fs.existsSync(report)) {
     return finish(block("draft", `${rel(report)} がまだありません。前提に従ってドラフトを書いてください。`));
+  }
+  if (stillScaffold(state, report)) {
+    return finish(block("draft", `${rel(report)} は、まだハーネスが置いた雛形のままです。Read してから、Edit で title と main の中に本文を書いてください。テーマの style 要素は書き換えません。`));
   }
 
   const hash = sha(report);
@@ -271,6 +286,15 @@ export async function gate(id, { mechanical = runMechanical, source = "cli" } = 
       state.fixes = { mechanical: 0, review: 0 };
       state.limit = limit;
       state.status = limit ? "escalated" : "awaiting_approval";
+      state.verdictAsked = false;
+      state.verdictNudged = false;
+      state.rejectPending = false;
+    }
+    // 判定を尋ねないまま終わろうとしたら、一度だけ止める。
+    if (state.handoffNotified && source === "stop" && !state.verdictAsked && !state.verdictNudged) {
+      state.verdictNudged = true;
+      writeState(state);
+      return finish(block("verdict", `バージョン ${state.v} を引き渡しましたが、依頼者の判定をまだ尋ねていません。\n${verdictAsk(state)}`));
     }
     if (state.handoffNotified) {
       return finish(allow(state.status, `バージョン ${state.v} を引き渡し、依頼者の${state.status === "escalated" ? "判断" : "承認"}待ちです。`));
@@ -299,6 +323,8 @@ export async function gate(id, { mechanical = runMechanical, source = "cli" } = 
       const got = ingestReview(id);
       state = readState(id);
       if (!got.ok) {
+        // 査読エージェントが動いている間は、完了の通知を待てるように、終了を止めない。
+        if (source === "stop" && state.reviewLaunched === state.seq) return finish(allow("review-wait", "査読エージェントの完了を待っています。"));
         const message = got.missing
           ? reviewRequest(id, state)
           : `査読の結果(review.json)に不備があります。doc-reviewer にもう一度査読させてください。\n- ${got.errors.join("\n- ")}`;
@@ -324,7 +350,7 @@ export function confirmPremise(id, via) {
 }
 
 // 依頼者の判定を記録する。対象は、引き渡したバージョン(x.0.0)。
-export function recordVerdict(id, verdict, comment = "") {
+export function recordVerdict(id, verdict, comment = "", via = "cli") {
   const state = readState(id);
   if (!["approve", "reject", "abandon"].includes(verdict)) throw new Error("verdict は approve、reject、abandon のいずれか");
   if (!["awaiting_approval", "escalated"].includes(state.status)) {
@@ -335,11 +361,13 @@ export function recordVerdict(id, verdict, comment = "") {
     type: "verdict",
     verdict,
     comment,
+    via, // dialog: 選択肢への回答、prompt: 依頼者の発言、cli: verdict コマンド
     v: state.v,
     limitReached: state.status === "escalated",
     mechanicalPassed: !!(state.mechanical && state.mechanical.pass),
     reviewPassed: state.reviewMode !== "off" && state.review ? state.review.pass : null,
   });
+  state.rejectPending = false;
   if (verdict === "approve") state.status = "approved";
   if (verdict === "abandon") state.status = "abandoned";
   if (verdict === "reject") {
