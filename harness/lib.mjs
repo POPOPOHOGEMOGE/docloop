@@ -1,13 +1,23 @@
 // 実行の状態とログを読み書きする共通部品。
-// 状態は runs/<id>/state.json、履歴は runs/<id>/log.jsonl に置く。どちらもハーネスだけが書く。
+// 状態は docloop-runs/<id>/state.json、履歴は docloop-runs/<id>/log.jsonl に置く(使っているプロジェクトの下)。どちらもハーネスだけが書く。
 // 用語は README の「用語」に合わせる(依頼者、作成エージェント、査読エージェント、機械検査、査読、バージョンなど)。
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { scaffold } from "./theme.mjs";
 
+// 道具の置き場所(プラグインの直下)。ハーネス、テーマ、設定がある。読むだけで、書かない。
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// 作業の置き場所。プラグインを使っているプロジェクト。実行の記録と文書は、この下に書く。
+export function workRoot() {
+  return process.env.CLAUDE_PROJECT_DIR || process.cwd();
+}
+
+// ハーネスのコマンドの書き方。どのフォルダからでも同じに動くよう、置き場所を含めて書く。
+export const CLI = `node "${ROOT.replace(/\\/g, "/")}/harness/cli.mjs"`;
 
 const DEFAULTS = {
   maxReviewFix: 2, // 査読の不合格による自動修正の上限。依頼者が選ぶ
@@ -48,7 +58,7 @@ export function normalizeMode(value) {
 }
 
 export function runsRoot() {
-  return process.env.DOCLOOP_RUNS || path.join(ROOT, "runs");
+  return process.env.DOCLOOP_RUNS || path.join(workRoot(), "docloop-runs");
 }
 
 export function loadConfig() {
@@ -153,8 +163,13 @@ export function premiseTitle(id) {
 }
 
 // 依頼者の発言の控え。依頼の原文を、作成エージェントを介さずに記録するために、セッションごとに直近の発言を置く。
+// 実行を始めていないプロジェクトにフォルダを作らないよう、一時フォルダに置く。
+export function promptsDir() {
+  return path.join(process.env.DOCLOOP_RUNS || path.join(os.tmpdir(), "docloop"), ".prompts");
+}
+
 export function promptFile(sessionId) {
-  return path.join(runsRoot(), ".prompts", String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_") + ".json");
+  return path.join(promptsDir(), String(sessionId).replace(/[^A-Za-z0-9_-]/g, "_") + ".json");
 }
 
 // 前提(premise.md)の内容を表す値。依頼者が確認した後に変わっていないかを見るのに使う。

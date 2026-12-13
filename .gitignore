@@ -1,3 +1,4 @@
 node_modules/
 runs/
+docloop-runs/
 .claude/settings.local.json

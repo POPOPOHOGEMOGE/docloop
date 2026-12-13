@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs\" prompt", "timeout": 10 }]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs\" guard", "timeout": 20 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|Bash|PowerShell|AskUserQuestion|Agent|Task",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs\" post", "timeout": 60 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs\" stop", "timeout": 180, "statusMessage": "docloop: 検証中" }]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "(.*:)?doc-reviewer",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs\" subagent-stop", "timeout": 30 }]
+      }
+    ]
+  }
+}

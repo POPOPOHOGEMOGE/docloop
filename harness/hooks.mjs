@@ -1,11 +1,13 @@
-// Claude Code の hook から呼ばれる入口。`node harness/hooks.mjs <prompt|guard|post|stop|subagent-stop>`。
+// Claude Code の hook から呼ばれる入口(hooks/hooks.json)。`node harness/hooks.mjs <prompt|guard|post|stop|subagent-stop>`。
 // 入力は stdin の JSON、出力は stdout の JSON。進行中の実行がこのセッションのものでなければ何もしない。
 import path from "node:path";
 import fs from "node:fs";
 import { restoreTheme, themeIntact } from "./theme.mjs";
-import { CHECK_KINDS, PENDING, REVIEW_MODES, ROOT, VERDICT_LABELS, VERDICT_QUESTION, appendLog, currentRunId, promptFile, readLog, readState, runDir, runsRoot, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
+import { CHECK_KINDS, PENDING, REVIEW_MODES, ROOT, VERDICT_LABELS, VERDICT_QUESTION, appendLog, currentRunId, promptFile, promptsDir, readLog, readState, runDir, sha, stillScaffold, versionDir, workRoot, writeState } from "./lib.mjs";
 
+// 査読エージェント。プラグインのサブエージェントは「プラグイン名:名前」で呼ばれる。
 const REVIEWER = "doc-reviewer";
+const isReviewer = (name) => name === REVIEWER || String(name || "").endsWith(":" + REVIEWER);
 
 async function readStdin() {
   let data = "";
@@ -19,6 +21,17 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj));
 const deny = (reason) => out({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 const cliCommand = (command, names) => new RegExp(`cli\\.mjs["']?\\s+(${names})\\b`).test(command || "");
 
+// ハーネスのコマンド1つだけからなる呼び出しなら、その引数を返す。ほかのコマンドとつないだものや、引用符・記号を含むものは対象にしない。
+function harnessCall(command, cwd) {
+  const m = /^\s*node\s+(?:"([^"]+)"|'([^']+)'|(\S+))((?:\s+[A-Za-z0-9_.:=\/-]+)*)\s*$/.exec(command || "");
+  if (!m) return null;
+  const script = (m[1] || m[2] || m[3]).replace(/^\/([A-Za-z])\//, "$1:/"); // Git Bash の /d/... も受ける
+  if (norm(path.resolve(cwd || workRoot(), script)) !== norm(path.join(ROOT, "harness", "cli.mjs"))) return null;
+  return m[4].trim().split(/\s+/).filter(Boolean);
+}
+// 依頼者の決定を記録しないコマンド。許可の確認を省く。
+const FREE = ["start", "verify", "status", "open", "record", "theme", "resume"];
+
 function activeRun(input) {
   const id = currentRunId();
   if (!id) return null;
@@ -30,11 +43,18 @@ function activeRun(input) {
 // PreToolUse: ハーネスの記録と規則を、作成エージェントが書き換えられないようにする。依頼者の確認と判定は、必ず依頼者に確かめさせる。
 function guard(input) {
   const file = input.tool_input && input.tool_input.file_path;
-  if (file && inside(file, path.join(runsRoot(), ".prompts"))) return deny("依頼者の発言の控えは、ハーネスだけが書きます。");
+  if (file && inside(file, promptsDir())) return deny("依頼者の発言の控えは、ハーネスだけが書きます。");
+  const tool = input.tool_name;
+  const shell = tool === "Bash" || tool === "PowerShell";
+  if (shell && !input.agent_type) {
+    const args = harnessCall(input.tool_input && input.tool_input.command, input.cwd);
+    if (args && FREE.includes(args[0])) {
+      return out({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "docloop のハーネスのコマンドです。" } });
+    }
+  }
   const run = activeRun(input);
   if (!run) return;
-  const tool = input.tool_name;
-  if (tool === "Bash" || tool === "PowerShell") {
+  if (shell) {
     if (cliCommand(input.tool_input && input.tool_input.command, "verdict|pause|confirm-premise|configure")) {
       out({
         hookSpecificOutput: {
@@ -50,9 +70,9 @@ function guard(input) {
   if (!target) return;
   const dir = runDir(run.id);
 
-  if (input.agent_type === REVIEWER) {
+  if (isReviewer(input.agent_type)) {
     const allowed = path.join(versionDir(run.id, PENDING), "review.json");
-    if (norm(target) !== norm(allowed)) deny(`査読エージェントが書けるのは ${path.relative(ROOT, allowed).replace(/\\/g, "/")} だけです。`);
+    if (norm(target) !== norm(allowed)) deny(`査読エージェントが書けるのは ${path.relative(workRoot(), allowed).replace(/\\/g, "/")} だけです。`);
     return;
   }
   if (!run.mine) return;
@@ -61,9 +81,9 @@ function guard(input) {
   if (protectedInRun || inside(target, path.join(dir, "versions")) || inside(target, path.join(dir, ".drafts")) || norm(target) === norm(path.join(dir, "..", ".current"))) {
     return deny("実行の記録(状態、ログ、バージョンの控え、査読の結果)はハーネスだけが書きます。report.html を直して、検証にかけてください。");
   }
-  const rules = [path.join(ROOT, "harness"), path.join(ROOT, "theme"), path.join(ROOT, ".claude"), path.join(ROOT, "docloop.config.json"), path.join(ROOT, ".textlintrc.json")];
+  const rules = ["harness", "theme", "skills", "agents", "hooks", ".claude-plugin", "docloop.config.json", ".textlintrc.json"].map((f) => path.join(ROOT, f));
   if (rules.some((r) => inside(target, r))) {
-    return deny("実行中は検査の規則(harness、theme、.claude、設定ファイル)を変更できません。規則ではなく文書を直してください。");
+    return deny("実行中は検査の規則(ハーネス、テーマ、Skill、査読エージェントの指示、設定ファイル)を変更できません。規則ではなく文書を直してください。");
   }
 }
 
@@ -160,6 +180,11 @@ async function prompt(input) {
   const file = promptFile(input.session_id);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ ts: new Date().toISOString(), text: input.prompt }));
+  // 1日より古い控えは消す。
+  for (const f of fs.readdirSync(path.dirname(file))) {
+    const old = path.join(path.dirname(file), f);
+    if (Date.now() - fs.statSync(old).mtimeMs > 24 * 3600 * 1000) fs.rmSync(old, { force: true });
+  }
   const id = currentRunId();
   if (!id) return;
   const state = readState(id);
@@ -195,7 +220,7 @@ async function post(input) {
     // 査読エージェントを起動したことを控える。完了の通知を待つ間は、Stop hook が終了を止めない。
     const state = readState(id);
     const gaveUp = state.reviewRetry && state.reviewRetry.v === state.seq && state.reviewRetry.count > 3;
-    if (input.tool_input && input.tool_input.subagent_type === REVIEWER && state.sessionId === input.session_id && state.pending && !gaveUp) {
+    if (input.tool_input && isReviewer(input.tool_input.subagent_type) && state.sessionId === input.session_id && state.pending && !gaveUp) {
       state.reviewLaunched = state.seq;
       writeState(state);
     }
@@ -267,7 +292,7 @@ async function stop(input) {
 
 // SubagentStop: 査読エージェントが review.json を正しく書くまで終わらせない。書けていれば取り込む。
 async function subagentStop(input) {
-  if (input.agent_type && input.agent_type !== REVIEWER) return;
+  if (input.agent_type && !isReviewer(input.agent_type)) return;
   const id = currentRunId();
   if (!id) return;
   const state = readState(id);

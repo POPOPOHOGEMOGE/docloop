@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { REVIEW_MODES, ROOT, appendLog, createRun, currentRunId, listRuns, normalizeMode, premiseHash, readState, runDir, setCurrentRun, writeState } from "./lib.mjs";
+import { CLI, REVIEW_MODES, ROOT, appendLog, createRun, currentRunId, listRuns, normalizeMode, premiseHash, readState, runDir, setCurrentRun, writeState } from "./lib.mjs";
 
 const [command, ...args] = process.argv.slice(2);
 const rel = (file) => path.relative(process.cwd(), file).replace(/\\/g, "/");
@@ -19,7 +19,7 @@ const rel = (file) => path.relative(process.cwd(), file).replace(/\\/g, "/");
 function requireRun() {
   const id = currentRunId();
   if (!id) {
-    console.error('進行中の実行がありません。`node harness/cli.mjs start` で始めてください。');
+    console.error('進行中の実行がありません。`' + CLI + ' start` で始めてください。');
     process.exit(1);
   }
   return id;
@@ -131,7 +131,7 @@ async function main() {
       const state = readState(requireRun());
       state.sessionId = null;
       writeState(state);
-      console.log("ゲートを外しました。`node harness/cli.mjs resume` で戻せます。");
+      console.log("ゲートを外しました。`" + CLI + " resume` で戻せます。");
       break;
     }
     case "resume": {

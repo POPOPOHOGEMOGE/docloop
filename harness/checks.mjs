@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { ROOT, loadConfig } from "./lib.mjs";
+import { CLI, ROOT, loadConfig } from "./lib.mjs";
 import { themeCss, themeIntact, themeTokens } from "./theme.mjs";
 
 // 違反。kind は "種類:規則" の形で渡す(規則を省くと、種類と同じ名前になる)。
@@ -367,7 +367,7 @@ export async function runMechanical(file, { outDir } = {}) {
     findings.push(finding("textlint", "error", "検査", `textlint を実行できませんでした: ${String(e).slice(0, 200)}`));
   }
   if (!themeIntact(fs.readFileSync(file, "utf8"))) {
-    findings.push(finding("theme:block", "error", "head", "テーマの style 要素(data-docloop-theme)がないか、theme/theme.css と内容が違います。`node harness/cli.mjs theme` で戻してください"));
+    findings.push(finding("theme:block", "error", "head", "テーマの style 要素(data-docloop-theme)がないか、theme/theme.css と内容が違います。`" + CLI + " theme` で戻してください"));
   }
   try {
     const browser = await runBrowserChecks(file, { outDir, config });

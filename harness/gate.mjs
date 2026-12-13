@@ -7,7 +7,7 @@
 // 機械検査に違反がある文書は、バージョンにしない。ドラフトの検査と同じ1点として記録し、直させる。
 import fs from "node:fs";
 import path from "node:path";
-import { CHECK_KINDS, CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readLog, readState, runDir, sha, stillScaffold, versionDir, writeState } from "./lib.mjs";
+import { CHECK_KINDS, CLI, CRITERIA, PENDING, appendLog, loadConfig, nextVersion, premiseHash, premiseTitle, readLog, readState, runDir, sha, stillScaffold, versionDir, workRoot, writeState } from "./lib.mjs";
 // 判定の質問と選択肢の名前(VERDICT_QUESTION、VERDICT_LABELS)は lib.mjs にあり、hook が回答の読み取りに使う。
 import { runMechanical } from "./checks.mjs";
 import { writeRecord } from "./record.mjs";
@@ -16,7 +16,7 @@ const allow = (stage, message) => ({ allow: true, stage, message });
 const block = (stage, message) => ({ allow: false, stage, message });
 
 function rel(file) {
-  return path.relative(process.cwd(), file).replace(/\\/g, "/");
+  return path.relative(workRoot(), file).replace(/\\/g, "/");
 }
 
 const severityLabel = (s) => (s === "must" ? "修正必須" : "修正推奨");
@@ -139,12 +139,12 @@ function reviewRequest(id, state) {
   const rejections = writeRejections(id);
   return [
     `機械検査は${mechanicalText(state.mechanical)}でした。次は査読です。この文書のバージョンの番号は、査読の結果が出てから決まります。`,
-    "doc-reviewer サブエージェントを起動し、完了の通知を待ってください。渡すのは次の" + (rejections ? 4 : 3) + "つのパスだけです。経緯、意図、前回の査読結果は伝えないでください。",
+    "docloop:doc-reviewer サブエージェントを起動し、完了の通知を待ってください。渡すのは次の" + (rejections ? 4 : 3) + "つのパスだけです。経緯、意図、前回の査読結果は伝えないでください。",
     `- 依頼者が確認した前提: ${rel(path.join(runDir(id), "premise.md"))}`,
     ...(rejections ? [`- 依頼者の却下のコメント: ${rel(rejections)}`] : []),
     `- 査読する文書: ${rel(path.join(dir, "report.html"))}(画面: ${rel(path.join(dir, "desktop.jpg"))}、${rel(path.join(dir, "mobile.jpg"))})`,
     `- 結果の書き出し先: ${rel(path.join(dir, "review.json"))}`,
-    "完了の通知が来たら、もう一度 `node harness/cli.mjs verify` を実行してください。",
+    "完了の通知が来たら、もう一度 `" + CLI + " verify` を実行してください。",
   ].join("\n");
 }
 
@@ -153,7 +153,7 @@ const refusedFile = (id) => path.join(runDir(id), ".drafts", "refused.json");
 
 // 自動修正を、作成エージェントに求める文面。
 function autofixMessage(id, state) {
-  const verify = "もう一度 `node harness/cli.mjs verify` を実行してください。";
+  const verify = "もう一度 `" + CLI + " verify` を実行してください。";
   if (state.stopped === "mechanical") {
     const checks = JSON.parse(fs.readFileSync(refusedFile(id), "utf8"));
     const c = checks.counts;
@@ -180,7 +180,7 @@ function verdictAsk(state) {
     "   - 「承認」: 説明「このバージョンを最終版にします。」",
     "   - 「却下」: 説明「直したい点を、その他の欄に書いてください。選ぶだけでも構いません。その場合は、次の発言で伝えてください。」",
     "   - 「中止」: 説明「文書を採用せず、この実行を終えます。」",
-    "   回答は、ハーネスが直接読んで記録し、記録したことを知らせる。知らせが返らない場合(選択肢で尋ねられない環境を含む)だけ、依頼者の返事を受けてから `node harness/cli.mjs verdict approve|reject|abandon \"コメント\"` を実行する(依頼者に許可の確認が出ます)。",
+    "   回答は、ハーネスが直接読んで記録し、記録したことを知らせる。知らせが返らない場合(選択肢で尋ねられない環境を含む)だけ、依頼者の返事を受けてから `" + CLI + " verdict approve|reject|abandon \"コメント\"` を実行する(依頼者に許可の確認が出ます)。",
   ].join("\n");
 }
 
@@ -201,7 +201,7 @@ function handoffMessage(id, state) {
     ...asks.map((c) => `- [査読・依頼者への確認事項] ${c.where}: 「${c.instruction}」に従った結果、${c.concern}`),
     `作成記録: ${rel(record)}`,
     "次のことをしてください。",
-    "1. `node harness/cli.mjs open` で作成記録をブラウザに開く。",
+    "1. `" + CLI + " open` で作成記録をブラウザに開く。",
     limit
       ? "2. 残っている問題を、機械検査の違反と査読の指摘に分けて依頼者に伝え、このまま受け入れるか(approve)、指示を付けて続けるか(reject)、打ち切るか(abandon)を尋ねる。"
       : `2. 文書と経過を3〜5行で依頼者に報告し、${r && r.findings.length ? "査読の指摘を重さの順に伝えたうえで、" : ""}承認か却下かを尋ねる。機械検査の結果と査読の結果は、分けて伝える。`,
@@ -248,7 +248,7 @@ export async function gate(id, { mechanical = runMechanical, source = "cli" } = 
         [
           state.premise ? "前提(premise.md)が、依頼者の確認の後に変わっています。確認し直してください。" : "前提(premise.md)を、まだ依頼者が確認していません。本文を書く前に確認を取ってください。",
           "AskUserQuestion で、見出しを「前提の確認」にして前提を示し、選択肢「この前提で進める」「前提を直す」で尋ねます。「この前提で進める」が選ばれると、ハーネスが確認を記録します。",
-          "尋ねたのに記録されない場合は `node harness/cli.mjs confirm-premise` を実行してください(依頼者に許可の確認が出ます)。",
+          "尋ねたのに記録されない場合は `" + CLI + " confirm-premise` を実行してください(依頼者に許可の確認が出ます)。",
         ].join("\n"),
       ),
     );
@@ -267,7 +267,7 @@ export async function gate(id, { mechanical = runMechanical, source = "cli" } = 
     return finish(
       block(
         "frozen",
-        `バージョン ${state.v} を依頼者に引き渡した後に、文書が変わっています。依頼者の判定がないまま、次のバージョンには進めません。依頼者の指示で直したのなら \`node harness/cli.mjs verdict reject "指示の内容"\` で却下として記録してから検証にかけてください。そうでなければ、文書を引き渡した内容(${rel(path.join(versionDir(id, state.v), "report.html"))})に戻してください。`,
+        `バージョン ${state.v} を依頼者に引き渡した後に、文書が変わっています。依頼者の判定がないまま、次のバージョンには進めません。依頼者の指示で直したのなら \`${CLI} verdict reject "指示の内容"\` で却下として記録してから検証にかけてください。そうでなければ、文書を引き渡した内容(${rel(path.join(versionDir(id, state.v), "report.html"))})に戻してください。`,
       ),
     );
   }

@@ -430,6 +430,62 @@ test("依頼者への確認事項は、合否にも自動修正にも影響せ�
   assert.ok(gateMod.ingestReview(c.id).errors.some((e) => e.includes("confirmations")));
 });
 
+test("プラグインの構成: 目録と hook の登録があり、Skill とハーネスのコマンドは置き場所を含めて書く", async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin", "plugin.json"), "utf8"));
+  assert.equal(manifest.name, "docloop");
+  const hooks = JSON.parse(fs.readFileSync(path.join(root, "hooks", "hooks.json"), "utf8")).hooks;
+  assert.deepEqual(Object.keys(hooks).sort(), ["PostToolUse", "PreToolUse", "Stop", "SubagentStop", "UserPromptSubmit"]);
+  for (const entries of Object.values(hooks)) {
+    for (const h of entries.flatMap((e) => e.hooks)) assert.ok(h.command.startsWith('node "${CLAUDE_PLUGIN_ROOT}/harness/hooks.mjs" '), h.command);
+  }
+  assert.ok(new RegExp(hooks.SubagentStop[0].matcher).test("docloop:doc-reviewer"));
+  const skill = fs.readFileSync(path.join(root, "skills", "html-report", "SKILL.md"), "utf8");
+  assert.ok(skill.includes('node "${CLAUDE_PLUGIN_ROOT}/harness/cli.mjs" verify'));
+  assert.ok(!skill.includes("node harness/cli.mjs"));
+  assert.ok(fs.existsSync(path.join(root, "agents", "doc-reviewer.md")));
+  assert.ok(!fs.existsSync(path.join(root, ".claude", "settings.json")), "hook と許可は、プラグインの側だけに置く");
+  // ハーネスが作成エージェントに伝えるコマンドも、置き場所を含む。
+  const { id, dir } = newRun();
+  writeDraft(dir, "d1");
+  const r = await verify(id, false);
+  assert.ok(r.message.includes(`${lib.CLI} verify`), r.message.slice(-200));
+  assert.equal(lib.CLI, `node "${root.replace(/\\/g, "/")}/harness/cli.mjs"`);
+});
+
+test("置き場所と作業の場所は別: 記録は使っているプロジェクトの docloop-runs にでき、実行のないプロジェクトには何も作らない", () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "docloop-project-"));
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: project };
+  delete env.DOCLOOP_RUNS;
+  const run = (script, args, input) => spawnSync(process.execPath, [path.join(root, "harness", script), ...args], { cwd: project, env, input: input ? JSON.stringify(input) : undefined, encoding: "utf8" });
+  // 実行がないプロジェクトでは、どの hook も何も作らず、何も返さない。
+  const sessionId = `plugin-test-${Date.now()}`;
+  for (const [event, input] of [
+    ["prompt", { session_id: sessionId, prompt: "こんにちは" }],
+    ["guard", { session_id: sessionId, tool_name: "Write", tool_input: { file_path: path.join(project, "a.txt") } }],
+    ["post", { session_id: sessionId, tool_name: "Write", tool_input: { file_path: path.join(project, "a.txt") } }],
+    ["stop", { session_id: sessionId }],
+    ["subagent-stop", { session_id: sessionId, agent_type: "docloop:doc-reviewer" }],
+  ]) {
+    const r = run("hooks.mjs", [event], input);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, "", event);
+  }
+  assert.deepEqual(fs.readdirSync(project), []);
+  const saved = path.join(os.tmpdir(), "docloop", ".prompts", `${sessionId}.json`);
+  assert.equal(JSON.parse(fs.readFileSync(saved, "utf8")).text, "こんにちは");
+
+  // 開始すると、プロジェクトの下に作業フォルダができる。依頼の原文は、控えた発言から入る。
+  const started = run("cli.mjs", ["start", "--slug", "t"]);
+  assert.equal(started.status, 0, started.stderr);
+  assert.match(started.stdout, /作業フォルダ: docloop-runs\/\d{8}-\d{6}-t/);
+  assert.deepEqual(fs.readdirSync(project), ["docloop-runs"]);
+  const id = fs.readFileSync(path.join(project, "docloop-runs", ".current"), "utf8").trim();
+  run("hooks.mjs", ["post"], { session_id: sessionId, tool_name: "Bash", tool_input: { command: `${lib.CLI} start --slug t` } });
+  assert.equal(fs.readFileSync(path.join(project, "docloop-runs", id, "request.md"), "utf8"), "こんにちは\n");
+  assert.ok(!fs.existsSync(saved));
+  assert.ok(fs.readFileSync(path.join(project, "docloop-runs", id, "report.html"), "utf8").includes("data-docloop-theme"));
+});
+
 function hook(event, input) {
   const r = spawnSync(process.execPath, [path.join(root, "harness", "hooks.mjs"), event], { input: JSON.stringify(input), encoding: "utf8", env: process.env });
   assert.equal(r.status, 0, r.stderr);
@@ -461,7 +517,18 @@ test("hook: セッションの結び付け、記録の保護、査読エージ�
   for (const command of ['node harness/cli.mjs verdict approve "ok"', "node harness/cli.mjs confirm-premise", "node harness/cli.mjs pause", "node harness/cli.mjs configure --review off"]) {
     assert.equal(hook("guard", { ...session, tool_name: "Bash", tool_input: { command } }).hookSpecificOutput.permissionDecision, "ask", command);
   }
-  assert.equal(hook("guard", { ...session, tool_name: "Bash", tool_input: { command: "node harness/cli.mjs verify" } }), null);
+  // ハーネスのコマンド1つだけの呼び出しは、許可の確認を省く。ほかのコマンドとつないだものや、依頼者の決定を記録するものは省かない。
+  const shell = (command, extra = {}) => hook("guard", { ...session, cwd: root, tool_name: "Bash", tool_input: { command }, ...extra });
+  const abs = root.replace(/\\/g, "/") + "/harness/cli.mjs";
+  for (const command of ["node harness/cli.mjs verify", `node "${abs}" verify`, `node "${abs}" start --slug t --review gate --max-review-fix 2`, `node '${abs}' open`]) {
+    assert.equal(shell(command).hookSpecificOutput.permissionDecision, "allow", command);
+  }
+  for (const command of [`node "${abs}" verify && rm -rf x`, `node "${abs}" start "依頼文"`, `node "${abs}" verify; echo a`, "node other/cli.mjs verify", `node "${abs}" unknown`]) {
+    assert.equal(shell(command), null, command);
+  }
+  assert.equal(shell(`node "${abs}" verdict approve`).hookSpecificOutput.permissionDecision, "ask");
+  assert.equal(shell(`node "${abs}" verify`, { agent_type: "docloop:doc-reviewer" }), null, "サブエージェントには省かない");
+  assert.equal(shell("node harness/cli.mjs verify", { cwd: os.tmpdir() }), null, "別の場所の cli.mjs は対象外");
 
   const blocked = hook("stop", session);
   assert.equal(blocked.decision, "block");
@@ -469,9 +536,12 @@ test("hook: セッションの結び付け、記録の保護、査読エージ�
 
   writeDraft(dir, "d1");
   await verify(id, true);
-  const asReviewer = (file) => write(file, { agent_type: "doc-reviewer" });
-  assert.equal(hook("guard", asReviewer(path.join(lib.versionDir(id, lib.PENDING), "review.json"))), null);
-  assert.equal(hook("guard", asReviewer(path.join(dir, "report.html"))).hookSpecificOutput.permissionDecision, "deny");
+  // プラグインのサブエージェントは「プラグイン名:名前」で呼ばれる。
+  for (const name of ["doc-reviewer", "docloop:doc-reviewer"]) {
+    const asReviewer = (file) => write(file, { agent_type: name });
+    assert.equal(hook("guard", asReviewer(path.join(lib.versionDir(id, lib.PENDING), "review.json"))), null);
+    assert.equal(hook("guard", asReviewer(path.join(dir, "report.html"))).hookSpecificOutput.permissionDecision, "deny");
+  }
 });
 
 test("hook: ドラフトの機械検査を記録する。同じ内容は二度数えない", () => {
@@ -524,7 +594,7 @@ test("hook: 査読エージェントの完了を待つ間は、終了を止め�
   hook("post", { ...launch("doc-reviewer"), session_id: "other" });
   assert.equal((await verify(id, true, "stop")).allow, false);
   // 査読エージェントを起動したら、完了を待つ間は止めない。verify を打てば、まだ査読がないことを返す。
-  assert.equal(hook("post", launch("doc-reviewer")), null);
+  assert.equal(hook("post", launch("docloop:doc-reviewer")), null);
   const waiting = await verify(id, true, "stop");
   assert.equal(waiting.allow, true);
   assert.equal(waiting.stage, "review-wait");
