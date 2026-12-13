@@ -34,14 +34,6 @@ function guard(input) {
   const run = activeRun(input);
   if (!run) return;
   const tool = input.tool_name;
-  if (tool === "AskUserQuestion") {
-    // 引き渡したバージョンの判定を尋ねたことを控える。尋ねずに終わろうとしたら、Stop hook が止める。
-    if (run.mine && handedOver(run.state) && VERDICT_QUESTION.test(JSON.stringify(input.tool_input || {}))) {
-      run.state.verdictAsked = true;
-      writeState(run.state);
-    }
-    return;
-  }
   if (tool === "Bash" || tool === "PowerShell") {
     if (cliCommand(input.tool_input && input.tool_input.command, "verdict|pause|confirm-premise|configure")) {
       out({
@@ -65,7 +57,7 @@ function guard(input) {
   }
   if (!run.mine) return;
 
-  const protectedInRun = ["state.json", "log.jsonl", "trend.html", "request.md"].some((f) => norm(target) === norm(path.join(dir, f)));
+  const protectedInRun = ["state.json", "log.jsonl", "record.html", "request.md"].some((f) => norm(target) === norm(path.join(dir, f)));
   if (protectedInRun || inside(target, path.join(dir, "versions")) || inside(target, path.join(dir, ".drafts")) || norm(target) === norm(path.join(dir, "..", ".current"))) {
     return deny("実行の記録(状態、ログ、バージョンの控え、査読の結果)はハーネスだけが書きます。report.html を直して、検証にかけてください。");
   }

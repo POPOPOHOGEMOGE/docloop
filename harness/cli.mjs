@@ -4,7 +4,7 @@
 //   configure [--review gate|advisory|off] [--max-review-fix N]   最初に検証にかける前だけ
 //   confirm-premise   依頼者が前提を確認したことを記録する
 //   verify            ドラフトを検証にかけ、次にすることを表示する
-//   status | open | trend
+//   status | open | record
 //   theme             ドラフトのテーマ(style 要素)を theme/theme.css の内容に戻す
 //   verdict approve|reject|abandon "コメント"   依頼者の判定を記録する
 //   pause | resume [実行ID]
@@ -104,11 +104,11 @@ async function main() {
       if (args[0] === "reject") console.log("却下コメントに沿って report.html を修正し、changelog.md に対応を書いてから、verify で検証にかけてください。");
       break;
     }
-    case "trend":
+    case "record":
     case "open": {
-      const { writeTrend } = await import("./trend.mjs");
-      const file = writeTrend(requireRun());
-      console.log(`推移レポート: ${rel(file)}`);
+      const { writeRecord } = await import("./record.mjs");
+      const file = writeRecord(requireRun());
+      console.log(`作成記録: ${rel(file)}`);
       if (command === "open" && !process.env.DOCLOOP_NO_OPEN) {
         const opener = process.platform === "win32" ? ["cmd", ["/c", "start", "", file]] : process.platform === "darwin" ? ["open", [file]] : ["xdg-open", [file]];
         spawn(opener[0], opener[1], { detached: true, stdio: "ignore" }).unref();

@@ -124,12 +124,12 @@ export function stillScaffold(state, file) {
   return crypto.createHash("sha256").update(html).digest("hex").slice(0, 16) === state.scaffoldHash;
 }
 
-// バージョンは、検証にかけた時点の文書の控え。番号は3桁で、その文書がどこで止まったかを表す。
+// バージョンは、機械検査を通って査読か依頼者に進んだ文書の控え。番号は2桁で、その文書がどこで止まったかを表す。
 //   1桁目: 依頼者に引き渡された
 //   2桁目: 査読で不合格になり、自動修正に回った
-//   3桁目: 機械検査で違反が出て、自動修正に回った
-// 上の桁が上がると、下の桁は 0 に戻る。例: 0.0.1 → 0.1.0 → 0.1.1 → 1.0.0 → 1.0.1 → 2.0.0
-export const LEVELS = { requester: 0, review: 1, mechanical: 2 };
+// 1桁目が上がると、2桁目は 0 に戻る。例: 0.1 → 0.2 → 1.0 → 1.1 → 2.0
+// 機械検査に違反がある文書は、バージョンにならない。
+export const LEVELS = { requester: 0, review: 1 };
 
 export function nextVersion(num, reached) {
   const level = LEVELS[reached];
@@ -144,7 +144,7 @@ export function versionDir(id, name) {
   return path.join(runDir(id), "versions", name);
 }
 
-// 前提(premise.md)の1行目の見出し。何についての文書かを表す題で、推移レポートの題にも使う。
+// 前提(premise.md)の1行目の見出し。何についての文書かを表す題で、作成記録の題にも使う。
 export function premiseTitle(id) {
   const file = path.join(runDir(id), "premise.md");
   if (!fs.existsSync(file)) return null;
@@ -180,7 +180,7 @@ export function createRun({ slug, review, maxReviewFix } = {}) {
     status: "active", // active | awaiting_approval | escalated | approved | abandoned
     reviewMode,
     maxReviewFix: maxReviewFix ?? config.maxReviewFix,
-    num: [0, 0, 0], // 最後に番号が決まったバージョン
+    num: [0, 0], // 最後に番号が決まったバージョン
     v: null, // 最後に検証にかけた文書の控えの名前。番号が決まるまでは PENDING
     seq: 0, // 検証にかけた回数(内部の通し番号)
     pending: false, // 最後の控えの番号が、まだ決まっていない(査読の結果待ち)

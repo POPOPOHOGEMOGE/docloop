@@ -1,4 +1,4 @@
-// 推移レポート。1回の実行について、ハーネスの記録(log.jsonl と versions/ の checks.json)から HTML を作る。
+// 作成記録。1回の実行について、ハーネスの記録(log.jsonl と versions/ の checks.json)から HTML を作る。
 // 画面に出すのは、見出し、項目名、記録の値だけ。説明文や注記は置かない。読み方の説明が要るなら、見出しか項目名のほうを直す。
 import fs from "node:fs";
 import path from "node:path";
@@ -57,30 +57,34 @@ function collect(id) {
   return { state, log, dir, docs, openDrafts: drafts };
 }
 
-const draftCell = (drafts) =>
-  drafts.length ? `${drafts.length} 回<span class="sub">違反 ${drafts.length > 1 ? `${drafts[0]} → ${drafts[drafts.length - 1]}` : drafts[0]} 件</span>` : dash;
+// その文書に至るまでの機械検査の回数と、違反件数の最初と最後。
+const checksText = (series) => `検査 ${series.length} 回${series.length > 1 && series[0] !== series[series.length - 1] ? `、${series[0]} → ${series[series.length - 1]} 件` : ""}`;
 
-// 履歴の1行は、1つの文書。列は関門の順(機械検査、査読、依頼者)で、進まなかった関門は「—」。
+// 履歴の1行は、1つのバージョン。列は関門の順(機械検査、査読、依頼者)で、進まなかった関門は「—」。
+// 機械検査の列には、そのバージョンに至るまでの検査(ドラフトの検査を含む)の回数を添える。
 function ledgerRow(d) {
   const c = d.mechanical.counts;
   const n = violations(c);
   const kinds = CHECK_KINDS.filter((k) => c[k.id]).map((k) => `${k.label} ${c[k.id]}`);
-  const mech = n === 0 ? mark("good", "違反なし") : mark(d.mechanical.pass ? "good" : "bad", `違反 ${n} 件`, [...kinds, ...(d.mechanical.pass ? ["許容内"] : [])].join("、"));
+  const checked = checksText([...d.drafts, n]);
+  const mech = n === 0 ? mark("good", "違反なし", checked) : mark(d.mechanical.pass ? "good" : "bad", `違反 ${n} 件`, [...kinds, ...(d.mechanical.pass ? ["許容内"] : []), checked].join("、"));
+  // 自動修正の上限に達して引き渡したことは、上限に達した関門の列に出す。
+  const limit = (where) => (d.limit === where ? '<span class="chip">自動修正の上限</span>' : "");
   const r = d.review;
-  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, r.must ? `修正必須 ${r.must} 件` : "") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
+  const review = r ? mark(r.pass ? "good" : "bad", `${r.pass ? "合格" : "不合格"} ${r.average.toFixed(2)}`, r.must ? `修正必須 ${r.must} 件` : "") + limit("review") : d.waiting && d.mechanical.pass ? '<span class="sub">査読中</span>' : dash;
   let requester = dash;
   if (d.reached === "requester") {
     const verdict = d.verdicts[d.verdicts.length - 1];
     const kind = { approve: "good", reject: "bad", abandon: "none" };
-    requester = `${d.limit ? `<span class="chip">${d.limit === "mechanical" ? "機械検査の違反が残る" : d.limit === "review" ? "査読の自動修正の上限" : "上限到達"}</span>` : ""}${verdict ? `${mark(kind[verdict.verdict], VERDICTS[verdict.verdict])}${comment(verdict) ? `<span class="said">${esc(comment(verdict))}</span>` : ""}` : '<span class="sub">判定待ち</span>'}`;
+    requester = `${verdict ? `${mark(kind[verdict.verdict], VERDICTS[verdict.verdict])}${comment(verdict) ? `<span class="said">${esc(comment(verdict))}</span>` : ""}` : '<span class="sub">判定待ち</span>'}`;
   }
-  return `<tr><th scope="row" class="ver">${d.v ? esc(d.v) : dash}</th><td class="num">${esc(time(d.ts))}</td><td>${draftCell(d.drafts)}</td><td>${mech}</td><td>${review}</td><td class="wrap">${requester}</td></tr>`;
+  return `<tr><th scope="row" class="ver">${d.v ? esc(d.v) : dash}</th><td class="num">${esc(time(d.ts))}</td><td>${mech}${limit("mechanical")}</td><td>${review}</td><td class="wrap">${requester}</td></tr>`;
 }
 
 function ledger(docs, openDrafts) {
   const rows = docs.map(ledgerRow);
-  if (openDrafts.length) rows.push(`<tr><th scope="row" class="ver"><span class="sub">ドラフト</span></th><td></td><td>${draftCell(openDrafts)}</td><td>${dash}</td><td>${dash}</td><td>${dash}</td></tr>`);
-  return `<div class="scroll"><table class="ledger"><thead><tr><th>バージョン<span class="unit">依頼者.査読.機械検査</span></th><th class="num">時刻</th><th>ドラフトの機械検査</th><th>検証時の機械検査</th><th>査読</th><th>依頼者</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+  if (openDrafts.length) rows.push(`<tr><th scope="row" class="ver"><span class="sub">ドラフト</span></th><td></td><td>${mark(openDrafts[openDrafts.length - 1] ? "bad" : "good", openDrafts[openDrafts.length - 1] ? `違反 ${openDrafts[openDrafts.length - 1]} 件` : "違反なし", checksText(openDrafts))}</td><td>${dash}</td><td>${dash}</td></tr>`);
+  return `<div class="scroll"><table class="ledger"><thead><tr><th>バージョン<span class="unit">依頼者.査読</span></th><th class="num">時刻</th><th>機械検査</th><th>査読</th><th>依頼者</th></tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
 // 目盛りが4等分で整数になる上限を選ぶ。
@@ -141,7 +145,7 @@ function violationsChart(log, docs) {
   events.forEach((e, i) => {
     if (i % every === 0 || i === events.length - 1) svg += `<text class="tick" x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`;
     const parts = CHECK_KINDS.map((k) => `${k.label} ${value(e, k) === null ? "—" : `${value(e, k)} 件`}`);
-    const tip = `${i + 1} 回目|${e.doc ? `検証時(${e.doc.name})` : "ドラフト"}|${parts.join("|")}`;
+    const tip = `${i + 1} 回目|${e.doc ? e.doc.name : "ドラフト"}|${parts.join("|")}`;
     svg += `<rect class="hit" x="${left + band * i}" y="${top}" width="${band}" height="${floor - top}" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip.replace(/\|/g, "、"))}"/>`;
   });
   const total = (e) => violations(e.counts);
@@ -192,7 +196,7 @@ function detail(d, dir, open) {
     ? `${r.summary ? `<h3>査読エージェントの講評</h3><p>${esc(r.summary)}</p>` : ""}${r.findings.length ? `<h3>査読エージェントの指摘</h3><ul>${r.findings.map((f) => `<li><span class="chip">${SEVERITY[f.severity] || esc(f.severity)}</span>${esc(f.where)}: ${esc(f.problem)}<span class="quote">直し方: ${esc(f.fix)}</span></li>`).join("")}</ul>` : ""}`
     : "";
   const ver = d.verdicts.map((h) => `<h3>依頼者の判定</h3><p>${VERDICTS[h.verdict]}${comment(h) ? `<span class="quote">${esc(comment(h))}</span>` : ""}</p>`).join("");
-  return `<details${open ? " open" : ""}><summary><span class="ver">${esc(d.v || d.name)}</span><span class="sub">${esc(parts.join("、"))}</span></summary><div class="body">${shot}<div><p><a href="${d.folder}/report.html">${esc(d.folder)}/report.html</a></p>${mech}${rev}${ver}</div></div></details>`;
+  return `<details${open ? " open" : ""}><summary><span class="ver">${esc(d.v || d.name)}</span><span class="sub">${esc(parts.join("、"))}</span></summary><div class="body">${shot}<div><p><a href="${d.folder}/report.html" target="_blank" rel="noopener">${esc(d.folder)}/report.html</a></p>${mech}${rev}${ver}</div></div></details>`;
 }
 
 function statusLabel(state, rejected) {
@@ -205,7 +209,7 @@ function statusLabel(state, rejected) {
   }[state.status] || state.status;
 }
 
-export function renderTrend(id) {
+export function renderRecord(id) {
   const config = loadConfig();
   const { state, log, dir, docs, openDrafts } = collect(id);
   const premise = log.filter((e) => e.type === "premise").pop();
@@ -214,6 +218,8 @@ export function renderTrend(id) {
   const handed = versions.filter((d) => d.reached === "requester");
   const reviewed = docs.filter((d) => d.review);
   const stoppedAt = (where) => versions.filter((d) => d.reached === where).length;
+  // 機械検査の累計は、検査の回数と、そのうち違反が見つかった回数。ドラフトの検査も検証時の検査も、同じ1回として数える(グラフの点と同じ)。
+  const checks = log.filter((e) => e.type === "draft" || e.type === "mechanical").map((e) => violations(e.type === "draft" ? draftCounts(e) : e.counts));
   const verdicts = log.filter((e) => e.type === "verdict");
   const lastVerdict = verdicts[verdicts.length - 1];
   const rejects = verdicts.filter((h) => h.verdict === "reject").length;
@@ -227,12 +233,19 @@ export function renderTrend(id) {
     ["依頼", fs.existsSync(path.join(dir, "request.md")) ? '<a href="request.md">request.md</a>' : dash],
     ["前提", `<a href="premise.md">premise.md</a>、${premise ? `依頼者が確認 ${esc(time(premise.ts))}` : "依頼者は未確認"}`],
     ...(stalled ? [["ゲートの解除", `${stalled} 回`]] : []),
-    ["記録", '<a href="log.jsonl">log.jsonl</a>'],
+    ["ログ", '<a href="log.jsonl">log.jsonl</a>'],
   ];
+  // 冒頭の数字は、最後に引き渡したバージョンの断面。大きい字がそのバージョンの結果、小さい字がそこまでの累計。
+  const last = handed[handed.length - 1];
+  const lastViolations = last ? violations(last.mechanical.counts) : 0;
   const tiles = [
-    { label: "引き渡したバージョン", value: handed.length ? handed[handed.length - 1].v : "—", sub: `全 ${versions.length} バージョン` },
-    { label: "自動修正", value: `${stoppedAt("mechanical") + stoppedAt("review")} 回`, sub: `機械検査で ${stoppedAt("mechanical")}、査読で ${stoppedAt("review")}` },
-    { label: "査読の平均点", value: reviewed.length ? reviewed[reviewed.length - 1].review.average.toFixed(2) : "—", sub: reviewed.length > 1 ? `最初は ${reviewed[0].review.average.toFixed(2)}` : state.reviewMode === "off" ? "査読なし" : "" },
+    { label: "引き渡したバージョン", value: last ? last.v : "—", sub: `全 ${versions.length} バージョン` },
+    { label: "機械検査", value: last ? (lastViolations ? `違反 ${lastViolations} 件` : "違反なし") : "—", sub: `検査 ${checks.length} 回、違反あり ${checks.filter((n) => n > 0).length} 回` },
+    {
+      label: "査読",
+      value: state.reviewMode === "off" ? "なし" : last && last.review ? (last.review.pass ? "合格" : "不合格") : "—",
+      sub: [last && last.review ? `平均 ${last.review.average.toFixed(2)}` : "", state.reviewMode === "gate" ? `自動修正 ${stoppedAt("review")} 回` : ""].filter(Boolean).join("、"),
+    },
     { label: "依頼者の判定", value: lastVerdict ? VERDICTS[lastVerdict.verdict] : "—", sub: rejects ? `却下 ${rejects} 回` : "" },
   ];
   const pair = [violationsChart(log, docs), reviewTable(reviewed, config)].filter(Boolean);
@@ -243,7 +256,7 @@ export function renderTrend(id) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>推移レポート ${esc(id)}</title>
+<title>作成記録 ${esc(id)}</title>
 <style>
 :root{color-scheme:light;--surface:#fff;--ink:#1a1a1a;--ink2:#6a6a6a;--rule:#e4e4e4;--axis:#c2c2c2;--s1:#257de0;--good:#0aac23;--bad:#dc3c3d}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--rule:#303030;--axis:#474747;--s1:#338ced}}
@@ -253,6 +266,8 @@ main{max-width:1040px;margin:0 auto;padding:44px 24px 80px}
 a{color:inherit;text-underline-offset:3px}
 .eyebrow{font-size:13px;font-weight:500;color:var(--ink2);letter-spacing:.04em}
 h1{font-size:21px;font-weight:600;line-height:1.5;margin:6px 0 0;max-width:36em}
+.open{display:inline-flex;align-items:center;gap:8px;margin:18px 0 4px;padding:10px 22px;border-radius:6px;background:var(--ink);color:var(--surface);font-size:15px;font-weight:600;text-decoration:none}
+.open:hover{opacity:.85}.open:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
 .facts{display:flex;flex-wrap:wrap;gap:4px 28px;margin:18px 0 0;font-size:13px}
 .facts div{display:flex;gap:8px}.facts dt{color:var(--ink2)}.facts dd{margin:0}
 .tiles{display:grid;grid-template-columns:repeat(4,1fr);margin:28px 0 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
@@ -282,7 +297,7 @@ tr.total th,tr.total td{border-bottom:0}
 .mark{display:inline-flex;align-items:center;gap:6px}
 .mark i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;color:#fff;font-size:10px;font-style:normal;font-weight:700;flex:none}
 .mark.good i{background:var(--good)}.mark.bad i{background:var(--bad)}.mark.none i{background:var(--axis)}.mark.none{color:var(--ink2)}
-.chip{display:inline-block;border:1px solid var(--axis);border-radius:3px;padding:0 6px;margin-right:8px;font-size:12px;line-height:1.6;color:var(--ink2);white-space:nowrap}
+.chip{display:inline-block;border:1px solid var(--axis);border-radius:3px;padding:0 6px;margin-left:10px;font-size:12px;line-height:1.6;color:var(--ink2);white-space:nowrap}
 svg{display:block;width:100%;height:auto;overflow:visible}
 .grid{stroke:var(--rule);stroke-width:1}.axis{stroke:var(--axis);stroke-width:1}
 .tick{fill:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums}.panel{fill:var(--ink);font-size:12px;font-weight:600}.value{fill:var(--ink);font-size:13px;font-weight:600}
@@ -303,8 +318,9 @@ summary{cursor:pointer;padding:10px 0}
 </head>
 <body>
 <main>
-<div class="eyebrow">推移レポート</div>
+<div class="eyebrow">作成記録</div>
 <h1>${esc(premiseTitle(id) || id)}</h1>
+${last && last.folder ? `<a class="open" href="${last.folder}/report.html" target="_blank" rel="noopener">文書を開く<span aria-hidden="true">↗</span></a>` : ""}
 <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>
 <div class="tiles">${tiles.map((t) => `<div class="tile"><div class="label">${esc(t.label)}</div><div class="value">${esc(t.value)}</div><span class="sub">${esc(t.sub)}</span></div>`).join("")}</div>
 ${docs.length || openDrafts.length ? `<section><h2>バージョンの履歴</h2>${ledger(docs, openDrafts)}</section>` : ""}
@@ -328,8 +344,8 @@ el.addEventListener("blur",function(){tip.style.display="none"})})})();
 `;
 }
 
-export function writeTrend(id) {
-  const file = path.join(runDir(id), "trend.html");
-  fs.writeFileSync(file, renderTrend(id));
+export function writeRecord(id) {
+  const file = path.join(runDir(id), "record.html");
+  fs.writeFileSync(file, renderRecord(id));
   return file;
 }

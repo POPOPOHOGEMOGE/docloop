@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.env.DOCLOOP_RUNS = fs.mkdtempSync(path.join(os.tmpdir(), "docloop-test-"));
 
-let lib, gateMod, themeMod, trendMod;
+let lib, gateMod, themeMod, recordMod;
 before(async () => {
   lib = await import("../harness/lib.mjs");
   gateMod = await import("../harness/gate.mjs");
   themeMod = await import("../harness/theme.mjs");
-  trendMod = await import("../harness/trend.mjs");
+  recordMod = await import("../harness/record.mjs");
 });
 
 const check = (pass) => async () => ({
@@ -56,13 +56,15 @@ const should = { findings: [{ severity: "should", where: "2章", problem: "一�
 const types = (id) => lib.readLog(id).map((e) => e.type);
 const version = (id) => lib.readState(id).v;
 
-test("番号は、文書が止まった場所で決まる: 0.0.1 → 0.1.0 → 0.1.1 → 1.0.0 → 1.0.1 → 2.0.0", async () => {
+
+test("番号は、文書が止まった場所で決まる: 0.1 → 1.0 → 1.1 → 2.0。機械検査に違反がある文書は、バージョンにならない", async () => {
   const { id, dir } = newRun({ maxReviewFix: 3 });
   writeDraft(dir, "d1");
   const r1 = await verify(id, false);
   assert.equal(r1.stage, "autofix-mechanical");
-  assert.match(r1.message, /バージョン 0\.0\.1: 機械検査で違反が見つかりました/);
-  assert.equal(version(id), "0.0.1", "機械検査で止まると3桁目");
+  assert.match(r1.message, /機械検査で違反が見つかりました\(文章 2 件、表示 0 件、テーマ 0 件、整合 1 件\)。違反のある文書は、バージョンになりません。自動修正してください。[^]*ページ内リンクの行き先がありません/);
+  assert.equal(version(id), null, "違反のある文書は、バージョンにならない");
+  assert.equal(lib.readState(id).seq, 0);
 
   writeDraft(dir, "d2");
   assert.equal((await verify(id, true)).stage, "review");
@@ -70,47 +72,55 @@ test("番号は、文書が止まった場所で決まる: 0.0.1 → 0.1.0 → 0
   writeReview(id, 3, should);
   const r2 = await verify(id, true);
   assert.equal(r2.stage, "autofix-review");
-  assert.match(r2.message, /バージョン 0\.1\.0: 機械検査は違反なしでしたが、査読で不合格です/);
-  assert.equal(version(id), "0.1.0", "査読で止まると2桁目。3桁目は0に戻る");
+  assert.match(r2.message, /バージョン 0\.1: 機械検査は違反なしでしたが、査読で不合格です/);
+  assert.equal(version(id), "0.1", "査読で止まると2桁目");
 
   writeDraft(dir, "d3");
-  await verify(id, false);
-  assert.equal(version(id), "0.1.1");
+  assert.equal((await verify(id, false)).stage, "autofix-mechanical");
+  assert.equal(version(id), "0.1", "違反のある文書では、番号は進まない");
 
   writeDraft(dir, "d4");
   await verify(id, true);
   writeReview(id, 4);
   const h = await verify(id, true);
   assert.equal(h.stage, "handoff");
-  assert.match(h.message, /バージョン 1\.0\.0: 機械検査は違反なし、査読は合格.*依頼者に引き渡します/);
-  assert.equal(version(id), "1.0.0", "依頼者に引き渡すと1桁目");
+  assert.match(h.message, /バージョン 1\.0: 機械検査は違反なし、査読は合格.*依頼者に引き渡します/);
+  assert.equal(version(id), "1.0", "依頼者に引き渡すと1桁目。2桁目は0に戻る");
 
   gateMod.recordVerdict(id, "reject", "結論を先に");
   writeDraft(dir, "d5");
-  await verify(id, false);
-  assert.equal(version(id), "1.0.1");
+  await verify(id, true);
+  writeReview(id, 3, should);
+  await verify(id, true);
+  assert.equal(version(id), "1.1");
   writeDraft(dir, "d6");
   await verify(id, true);
   writeReview(id, 5);
   await verify(id, true);
-  assert.equal(version(id), "2.0.0");
+  assert.equal(version(id), "2.0");
 
   const versions = lib.readLog(id).filter((e) => e.type === "version").map((e) => `${e.v}:${e.reached}`);
-  assert.deepEqual(versions, ["0.0.1:mechanical", "0.1.0:review", "0.1.1:mechanical", "1.0.0:requester", "1.0.1:mechanical", "2.0.0:requester"]);
-  for (const v of ["0.0.1", "0.1.0", "0.1.1", "1.0.0", "1.0.1", "2.0.0"]) assert.ok(fs.existsSync(path.join(dir, "versions", v, "report.html")), v);
-  assert.ok(fs.existsSync(path.join(dir, "versions", "0.1.0", "review.json")), "査読の結果は、そのバージョンの控えと一緒に残る");
-  assert.ok(!fs.existsSync(path.join(dir, "versions", lib.PENDING)));
+  assert.deepEqual(versions, ["0.1:review", "1.0:requester", "1.1:review", "2.0:requester"]);
+  for (const v of ["0.1", "1.0", "1.1", "2.0"]) assert.ok(fs.existsSync(path.join(dir, "versions", v, "report.html")), v);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "versions")).sort(), ["0.1", "1.0", "1.1", "2.0"]);
+  assert.ok(fs.existsSync(path.join(dir, "versions", "0.1", "review.json")), "査読の結果は、そのバージョンの控えと一緒に残る");
+  // 違反があって受け付けなかった検査は、ドラフトの検査と同じ1点として残る。
+  assert.deepEqual(lib.readLog(id).filter((e) => e.type === "draft").map((e) => [e.at, e.counts.textlint]), [["verify", 2], ["verify", 2]]);
 });
 
-test("機械検査の違反は自動修正に回す。同じ内容を検証にかけ直しても、バージョンは増えない", async () => {
+
+test("機械検査の違反は自動修正に回す。同じ内容を検証にかけ直しても、検査の記録は増えない", async () => {
   const { id, dir } = newRun();
   assert.equal((await verify(id, true)).stage, "draft");
   writeDraft(dir, "d1");
   assert.equal((await verify(id, false)).stage, "autofix-mechanical");
   const again = await verify(id, false);
   assert.equal(again.stage, "autofix-mechanical");
-  assert.equal(version(id), "0.0.1");
-  assert.deepEqual(types(id), ["start", "premise", "mechanical", "version"]);
+  assert.match(again.message, /あと 5 回で消えなければ/);
+  assert.equal(version(id), null);
+  assert.equal(lib.readState(id).fixes.mechanical, 1);
+  assert.deepEqual(types(id), ["start", "premise", "draft"]);
+  assert.ok(!fs.existsSync(path.join(dir, "versions", lib.PENDING)));
 });
 
 test("引き渡しから承認まで", async () => {
@@ -121,19 +131,16 @@ test("引き渡しから承認まで", async () => {
   const handoff = await verify(id, true);
   assert.equal(handoff.stage, "handoff");
   assert.equal(handoff.allow, false);
-  assert.match(handoff.message, /AskUserQuestion で依頼者の判定を尋ねる。質問は「バージョン 1\.0\.0 を承認しますか\?」[^]*「承認」[^]*「却下」[^]*「中止」[^]*知らせが返らない場合[^]*だけ[^]*verdict approve\|reject\|abandon/);
-  // 判定を尋ねないまま終わろうとしたら、一度だけ止める。
-  const nudge = await verify(id, true, "stop");
-  assert.equal(nudge.stage, "verdict");
-  assert.equal(nudge.allow, false);
+  assert.match(handoff.message, /AskUserQuestion で依頼者の判定を尋ねる。質問は「バージョン 1\.0 を承認しますか\?」[^]*「承認」[^]*「却下」[^]*「中止」[^]*知らせが返らない場合[^]*だけ[^]*verdict approve\|reject\|abandon/);
+  // 引き渡しを伝えた後は、終了を止めない。
   assert.equal((await verify(id, true, "stop")).allow, true);
-  assert.ok(fs.existsSync(path.join(dir, "trend.html")));
+  assert.ok(fs.existsSync(path.join(dir, "record.html")));
 
   gateMod.recordVerdict(id, "approve", "よい");
   assert.equal(lib.readState(id).status, "approved");
   assert.equal((await verify(id, true)).allow, true);
   const verdict = lib.readLog(id).find((e) => e.type === "verdict");
-  assert.equal(verdict.v, "1.0.0");
+  assert.equal(verdict.v, "1.0");
   assert.equal(verdict.reviewPassed, true);
 });
 
@@ -146,7 +153,7 @@ test("却下には理由が要る。却下に対応するまで通さない", as
   assert.equal((await verify(id, true)).stage, "rejected");
   writeDraft(dir, "d2");
   const ok = await verify(id, true);
-  assert.match(ok.message, /バージョン 2\.0\.0: 機械検査は違反なし、査読はなし。依頼者に引き渡します/);
+  assert.match(ok.message, /バージョン 2\.0: 機械検査は違反なし、査読はなし。依頼者に引き渡します/);
   assert.equal(lib.readState(id).status, "awaiting_approval");
 });
 
@@ -181,7 +188,7 @@ test("査読の結果を待たずに書き換えた文書には、番号を付�
   assert.equal((await verify(id, true)).stage, "review");
   writeReview(id, 4);
   await verify(id, true);
-  assert.equal(version(id), "1.0.0");
+  assert.equal(version(id), "1.0");
   assert.deepEqual(types(id).filter((t) => t !== "start" && t !== "premise"), ["mechanical", "discarded", "mechanical", "review", "version"]);
 });
 
@@ -198,16 +205,16 @@ test("査読の不合格は、依頼者が選んだ回数まで自動修正す�
   const fix = await verify(id, true);
   assert.equal(fix.stage, "autofix-review");
   assert.match(fix.message, /査読の不合格による自動修正は、この回を含めて残り 1 回/);
-  assert.equal(version(id), "0.1.0");
+  assert.equal(version(id), "0.1");
 
   writeDraft(dir, "d4");
   await verify(id, true);
   writeReview(id, 3, should);
   const r = await verify(id, true);
   assert.equal(r.stage, "handoff");
-  assert.match(r.message, /査読の不合格による自動修正の上限\(1 回\)に達しました。査読が不合格のまま\(機械検査は違反なし、査読は不合格\(平均 3、修正必須 0 件、修正推奨 1 件\)\)、バージョン 1\.0\.0 として依頼者に引き渡し/);
+  assert.match(r.message, /査読の不合格による自動修正の上限\(1 回\)に達しました。査読が不合格のまま\(機械検査は違反なし、査読は不合格\(平均 3、修正必須 0 件、修正推奨 1 件\)\)、バージョン 1\.0 として依頼者に引き渡し/);
   assert.equal(lib.readState(id).status, "escalated");
-  assert.equal(lib.readLog(id).find((e) => e.type === "version" && e.v === "1.0.0").limit, "review");
+  assert.equal(lib.readLog(id).find((e) => e.type === "version" && e.v === "1.0").limit, "review");
 
   // 回数は引き渡しごとに数え直す。
   gateMod.recordVerdict(id, "reject", "具体例を足す");
@@ -215,7 +222,7 @@ test("査読の不合格は、依頼者が選んだ回数まで自動修正す�
   await verify(id, true);
   writeReview(id, 3, should);
   assert.equal((await verify(id, true)).stage, "autofix-review");
-  assert.equal(version(id), "1.1.0");
+  assert.equal(version(id), "1.1");
 });
 
 test("機械検査の違反は、なくなるまで自動修正する。安全弁の回数に達したら、違反が残ったまま引き渡す", async () => {
@@ -225,21 +232,23 @@ test("機械検査の違反は、なくなるまで自動修正する。安全�
     writeDraft(dir, `d${i}`);
     const r = await verify(id, false);
     assert.equal(r.stage, "autofix-mechanical", `${i} 回目`);
-    assert.equal(version(id), `0.0.${i}`);
+    assert.equal(version(id), null);
   }
   writeDraft(dir, "last");
   const r = await verify(id, false);
   assert.equal(r.stage, "handoff");
-  assert.match(r.message, new RegExp(`機械検査の違反が、自動修正を ${max} 回しても残っています。違反が残ったまま\\(機械検査は違反 3 件、査読はなし\\)、バージョン 1\\.0\\.0 として依頼者に引き渡し`));
+  assert.match(r.message, new RegExp(`機械検査の違反が、自動修正を ${max} 回しても残っています。違反が残ったまま\\(機械検査は違反 3 件、査読はなし\\)、バージョン 1\\.0 として依頼者に引き渡し`));
   assert.equal(lib.readState(id).status, "escalated");
-  assert.equal((await verify(id, false, "stop")).stage, "verdict");
   assert.equal((await verify(id, false, "stop")).allow, true);
   gateMod.recordVerdict(id, "approve", "このまま受け入れる");
   const verdict = lib.readLog(id).find((e) => e.type === "verdict");
   assert.equal(verdict.limitReached, true);
   assert.equal(verdict.mechanicalPassed, false);
-  assert.equal(lib.readLog(id).find((e) => e.type === "version" && e.v === "1.0.0").limit, "mechanical");
-  assert.ok(fs.readFileSync(path.join(dir, "trend.html"), "utf8").includes("機械検査の違反が残る"));
+  assert.equal(lib.readLog(id).find((e) => e.type === "version" && e.v === "1.0").limit, "mechanical");
+  assert.deepEqual(fs.readdirSync(path.join(dir, "versions")), ["1.0"], "バージョンは、違反が残ったまま引き渡した1つだけ");
+  // 上限に達したことは、依頼者の列ではなく、機械検査の列に出す。
+  const cells = fs.readFileSync(path.join(dir, "record.html"), "utf8").match(/<th scope="row" class="ver">1\.0<\/th>([^]*?)<\/tr>/)[1].split("<td").slice(1);
+  assert.deepEqual(cells.map((c) => c.includes('<span class="chip">自動修正の上限</span>')), [false, true, false, false]);
 });
 
 test("引き渡したバージョンは、依頼者の判定が出るまで動かさない", async () => {
@@ -250,7 +259,7 @@ test("引き渡したバージョンは、依頼者の判定が出るまで動�
   const r = await verify(id, true);
   assert.equal(r.stage, "frozen");
   assert.equal(r.allow, false);
-  assert.equal(version(id), "1.0.0");
+  assert.equal(version(id), "1.0");
 });
 
 test("Stop hook が同じ理由で止め続けたら解除する", async () => {
@@ -283,7 +292,7 @@ test("採点が足りていても「修正必須」の指摘があれば査読�
   writeReview(b.id, 5, must);
   const h = await verify(b.id, true);
   assert.equal(h.stage, "handoff");
-  assert.match(h.message, /バージョン 1\.0\.0: 機械検査は違反なし、査読は不合格.*示唆/);
+  assert.match(h.message, /バージョン 1\.0: 機械検査は違反なし、査読は不合格.*示唆/);
   assert.match(h.message, /手順どおりにやると動かない/);
   assert.equal(lib.readState(b.id).status, "awaiting_approval");
   gateMod.recordVerdict(b.id, "approve", "");
@@ -323,7 +332,7 @@ test("前提には題が要る。査読エージェントに渡すのは、前�
   assert.ok(!review.message.includes("request.md"), "依頼の原文は、査読の物差しにしない");
 });
 
-test("推移レポート: 履歴は1つの表で、機械検査と査読を別の列に出す", async () => {
+test("作成記録: 履歴は1つの表で、機械検査と査読を別の列に出す", async () => {
   const { id, dir } = newRun({ maxReviewFix: 2 });
   fs.writeFileSync(path.join(dir, "request.md"), "テスト依頼\n");
   writeDraft(dir, "d1");
@@ -336,18 +345,26 @@ test("推移レポート: 履歴は1つの表で、機械検査と査読を別�
   await verify(id, true);
   writeReview(id, 4);
   await verify(id, true);
-  const html = fs.readFileSync(path.join(dir, "trend.html"), "utf8");
-  for (const word of ["バージョンの履歴", "機械検査の違反件数", "査読の採点", "機械検査の規則と結果", "バージョンごとの詳細", "違反 3 件", "文章 2、整合 1", "不合格 3.00", "合格 4.00", "対象なし", "3 以上", "4.0 以上"]) {
+  const html = fs.readFileSync(path.join(dir, "record.html"), "utf8");
+  for (const word of ["バージョンの履歴", "機械検査の違反件数", "査読の採点", "機械検査の規則と結果", "バージョンごとの詳細", "検査 2 回、3 → 0 件", "不合格 3.00", "合格 4.00", "対象なし", "3 以上", "4.0 以上"]) {
     assert.ok(html.includes(word), word);
   }
-  for (const word of ["全実行の集計", "自動検査", "差し戻し", "読者評価", "書き手", "検証 0", "検証ごと", "決定論的", "AI の判断", "人の判断", "申告に基づく照合", 'class="note"']) assert.ok(!html.includes(word), `使わないもの: ${word}`);
+  for (const word of ["全実行の集計", "自動検査", "差し戻し", "読者評価", "書き手", "検証 0", "検証ごと", "決定論的", "AI の判断", "人の判断", "申告に基づく照合", "ドラフトの機械検査", "検証時", "依頼者.査読.機械検査", 'class="note"']) assert.ok(!html.includes(word), `使わないもの: ${word}`);
+  // 冒頭の数字は、引き渡したバージョンの結果と、そこまでの累計。機械検査と査読の回数は足さない。
+  const tiles = [...html.matchAll(/<div class="tile">([^]*?)<\/div>\s*(?=<div class="tile">|<\/div>)/g)].map((m) => m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+  assert.deepEqual(tiles, ["引き渡したバージョン 1.0 全 2 バージョン", "機械検査 違反なし 検査 3 回、違反あり 1 回", "査読 合格 平均 4.00、自動修正 1 回", "依頼者の判定 —"]);
+  // 引き渡した文書へのリンクは題のすぐ下に置き、別のタブで開く。
+  assert.ok(html.includes('</h1>\n<a class="open" href="versions/1.0/report.html" target="_blank" rel="noopener">文書を開く<span aria-hidden="true">↗</span></a>'));
+  assert.equal((html.match(/href="versions\/[^"]+\/report\.html"(?! target="_blank" rel="noopener")/g) || []).length, 0);
   // 違反件数のグラフは、機械検査の種類ごとに段を分ける。
   assert.deepEqual([...html.matchAll(/<text class="panel"[^>]*>([^<]+)</g)].map((m) => m[1]), ["文章", "表示", "テーマ", "整合"]);
   assert.ok(!html.includes("機械検査(文章)の違反件数"));
   // 履歴の行は文書だけ。1行が1つのバージョン。
   const ledger = html.slice(html.indexOf('<table class="ledger">'), html.indexOf("</table>", html.indexOf('<table class="ledger">')));
-  assert.equal(ledger.split("<tr>").length - 1, 1 + 3, "見出し1行と、文書3行");
-  for (const v of ["0.0.1", "0.1.0", "1.0.0"]) assert.ok(ledger.includes(`<th scope="row" class="ver">${v}</th>`), v);
+  assert.equal(ledger.split("<tr>").length - 1, 1 + 2, "見出し1行と、バージョン2行");
+  for (const v of ["0.1", "1.0"]) assert.ok(ledger.includes(`<th scope="row" class="ver">${v}</th>`), v);
+  assert.ok(ledger.includes('<span class="unit">依頼者.査読</span>'));
+  assert.equal((ledger.match(/<th[ >]/g) || []).length, 5 + 2, "列は、バージョン、時刻、機械検査、査読、依頼者");
   // 文章と呼べるのは、依頼文、査読エージェントの講評と指摘、依頼者のコメントだけ。それ以外に段落を置かない。
   const paragraphs = (html.slice(html.indexOf("<main>")).match(/<p[ >][^]*?<\/p>/g) || []).filter((p) => !p.includes("report.html"));
   assert.deepEqual(paragraphs.map((p) => p.replace(/<[^>]+>/g, "")), ["テスト", "テスト"]);
@@ -377,7 +394,7 @@ test("hook: セッションの結び付け、記録の保護、査読エージ�
 
   const denied = hook("guard", write(path.join(dir, "log.jsonl")));
   assert.equal(denied.hookSpecificOutput.permissionDecision, "deny");
-  assert.equal(hook("guard", write(path.join(dir, "versions", "0.0.1", "checks.json"))).hookSpecificOutput.permissionDecision, "deny");
+  assert.equal(hook("guard", write(path.join(dir, "versions", "0.1", "checks.json"))).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(hook("guard", write(path.join(dir, "versions", lib.PENDING, "review.json"))).hookSpecificOutput.permissionDecision, "deny", "作成エージェントは査読の結果を書けない");
   assert.equal(hook("guard", write(path.join(root, "docloop.config.json"))).hookSpecificOutput.permissionDecision, "deny");
   assert.equal(hook("guard", write(path.join(dir, "report.html"))), null);
@@ -479,7 +496,7 @@ test("hook: 依頼者の判定は、選択肢への回答から直接記録す�
     assert.equal((await verify(run.id, true)).stage, "handoff");
     return run;
   };
-  const question = "バージョン 1.0.0 を承認しますか?";
+  const question = "バージョン 1.0 を承認しますか?";
   const ask = (answers) => ({
     ...session,
     tool_name: "AskUserQuestion",
@@ -488,13 +505,11 @@ test("hook: 依頼者の判定は、選択肢への回答から直接記録す�
   });
   const verdicts = (id) => lib.readLog(id).filter((e) => e.type === "verdict").map((e) => [e.verdict, e.comment, e.via, e.v]);
 
-  // 承認。尋ねたことを控えるので、終了は止めない。
+  // 承認。
   const a = await handed();
-  assert.equal(hook("guard", ask({})), null);
-  assert.equal(lib.readState(a.id).verdictAsked, true);
-  assert.match(hook("post", ask({ [question]: "承認" })).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を承認。これが最終版です[^]*verdict コマンドは実行しない/);
+  assert.match(hook("post", ask({ [question]: "承認" })).hookSpecificOutput.additionalContext, /バージョン 1\.0 を承認。これが最終版です[^]*verdict コマンドは実行しない/);
   assert.equal(lib.readState(a.id).status, "approved");
-  assert.deepEqual(verdicts(a.id), [["approve", "", "dialog", "1.0.0"]]);
+  assert.deepEqual(verdicts(a.id), [["approve", "", "dialog", "1.0"]]);
 
   // 判定の質問でない回答と、別のセッションの回答は、判定にしない。
   const b = await handed();
@@ -503,8 +518,8 @@ test("hook: 依頼者の判定は、選択肢への回答から直接記録す�
   assert.equal(lib.readState(b.id).status, "awaiting_approval");
   // その他の欄に書かれた文字は、却下のコメントとして、そのまま記録する。
   const typed = "3章の表を、費用の順に並べ替えて";
-  assert.match(hook("post", ask({ [question]: typed })).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を却下[^]*依頼者のコメント: 「3章の表を、費用の順に並べ替えて」/);
-  assert.deepEqual(verdicts(b.id), [["reject", typed, "dialog", "1.0.0"]]);
+  assert.match(hook("post", ask({ [question]: typed })).hookSpecificOutput.additionalContext, /バージョン 1\.0 を却下[^]*依頼者のコメント: 「3章の表を、費用の順に並べ替えて」/);
+  assert.deepEqual(verdicts(b.id), [["reject", typed, "dialog", "1.0"]]);
   assert.equal(lib.readState(b.id).status, "active");
 
   // 「却下」を選んだだけなら、次の発言を却下のコメントとして記録する。
@@ -514,8 +529,8 @@ test("hook: 依頼者の判定は、選択肢への回答から直接記録す�
   assert.equal(hook("prompt", { ...session, prompt: "/help" }), null);
   assert.equal(hook("prompt", { session_id: "other", prompt: "別のセッションの発言" }), null);
   const said = "結論を冒頭に移して。\n数値は表にまとめる";
-  assert.match(hook("prompt", { ...session, prompt: said }).hookSpecificOutput.additionalContext, /バージョン 1\.0\.0 を却下/);
-  assert.deepEqual(verdicts(c.id), [["reject", said, "prompt", "1.0.0"]]);
+  assert.match(hook("prompt", { ...session, prompt: said }).hookSpecificOutput.additionalContext, /バージョン 1\.0 を却下/);
+  assert.deepEqual(verdicts(c.id), [["reject", said, "prompt", "1.0"]]);
   // 記録した後の発言は、判定にしない。
   assert.equal(hook("prompt", { ...session, prompt: "ありがとう" }), null);
   assert.equal(verdicts(c.id).length, 1);
@@ -524,7 +539,7 @@ test("hook: 依頼者の判定は、選択肢への回答から直接記録す�
   const d = await handed();
   hook("post", ask({ [question]: "中止" }));
   assert.equal(lib.readState(d.id).status, "abandoned");
-  assert.deepEqual(verdicts(d.id), [["abandon", "", "dialog", "1.0.0"]]);
+  assert.deepEqual(verdicts(d.id), [["abandon", "", "dialog", "1.0"]]);
 });
 
 test("hook: 依頼の原文は、依頼者の発言から記録する", () => {
@@ -547,7 +562,7 @@ test("hook: 依頼の原文は、依頼者の発言から記録する", () => {
   hook("post", { session_id: "r2", tool_name: "Bash", tool_input: { command: "node harness/cli.mjs start --slug t" } });
   assert.ok(!fs.existsSync(path.join(b.dir, "request.md")));
   assert.equal(lib.readLog(b.id).find((e) => e.type === "request").via, "none");
-  assert.match(trendMod.renderTrend(b.id), /<dt>依頼<\/dt><dd><span class="sub">—<\/span><\/dd>/);
+  assert.match(recordMod.renderRecord(b.id), /<dt>依頼<\/dt><dd><span class="sub">—<\/span><\/dd>/);
 });
 
 test("hook: 選択肢への依頼者の回答から、前提の確認と進め方を記録する", () => {
