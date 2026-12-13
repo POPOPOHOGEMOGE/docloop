@@ -1,0 +1,16 @@
+{
+  "name": "docloop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Claude Code の Skill・hook・サブエージェントで組む、文書の作成・検証・自動修正ループ",
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.0",
+    "textlint": "^16.1.4",
+    "textlint-plugin-html": "^1.0.1",
+    "textlint-rule-preset-ja-technical-writing": "^12.1.0"
+  }
+}

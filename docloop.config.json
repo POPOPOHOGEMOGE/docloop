@@ -1,0 +1,11 @@
+{
+  "maxReviewFix": 2,
+  "maxMechanicalFix": 5,
+  "review": "gate",
+  "textlintMaxErrors": 0,
+  "reviewMinEach": 3,
+  "reviewMinAverage": 4.0,
+  "minTextLength": 800,
+  "confirmPremise": true,
+  "browserChannels": ["msedge", "chrome"]
+}

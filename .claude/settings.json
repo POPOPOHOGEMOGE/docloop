@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node harness/cli.mjs start:*)",
+      "Bash(node harness/cli.mjs verify)",
+      "Bash(node harness/cli.mjs status)",
+      "Bash(node harness/cli.mjs open)",
+      "Bash(node harness/cli.mjs trend)",
+      "Bash(node harness/cli.mjs resume:*)",
+      "Bash(node harness/cli.mjs configure:*)"
+    ]
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" prompt", "timeout": 10 }]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|Bash|PowerShell",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" guard", "timeout": 20 }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|Bash|PowerShell|AskUserQuestion",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" post", "timeout": 60 }]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" stop", "timeout": 180, "statusMessage": "docloop: 検証中" }]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "doc-reviewer",
+        "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/harness/hooks.mjs\" subagent-stop", "timeout": 30 }]
+      }
+    ]
+  }
+}
