@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「巨大なハーネスはLLMの性能を拘束する」という言説の趣旨と評価</title>
+<style data-docloop-theme>
+/* docloop のテーマ。報告書の色、書体、文字サイズの段階、基本要素と部品の見た目を決める。
+   ハーネスが report.html の雛形に入れる。機械検査は、表示された色・書体・文字サイズがここにある値だけかを確かめる。
+
+   色は shadcn/ui の既定テーマ(neutral)の値(https://ui.shadcn.com/docs/theming、2026-12-13 時点)。
+   元の値は oklch で書かれている。ここには、ブラウザが表示する sRGB の 16 進数に直して書く
+   (機械検査が、表示結果と突き合わせてコントラストを計算するため)。ダークの枠線だけは、元と同じ半透明の白。 */
+
+:root {
+  color-scheme: light dark;
+
+  /* 色 */
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;
+  --border: #e5e5e5;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --destructive: #e7000b;
+
+  /* 図の色。この順に使う。文字には使わない */
+  --chart-1: #f54a00;
+  --chart-2: #009689;
+  --chart-3: #104e64;
+  --chart-4: #ffb900;
+  --chart-5: #fe9a00;
+
+  /* 書体。OS に入っている本文向きの書体から選ぶ(Mac はヒラギノ角ゴシック、Windows は Noto Sans JP、なければ BIZ UDPゴシック、メイリオ)。
+     system-ui を先頭に置くと、日本語の Windows では、かなの幅を詰めた画面用の書体(Yu Gothic UI)になるので、最後に回す */
+  --font-sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "BIZ UDPGothic", Meiryo, system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+
+  /* 文字サイズの段階 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-4xl: 2.25rem;
+
+  --radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    --card: #171717;
+    --muted: #262626;
+    --muted-foreground: #a1a1a1;
+    --border: rgb(255 255 255 / 0.1);
+    --primary: #e5e5e5;
+    --primary-foreground: #171717;
+    --destructive: #ff6467;
+
+    --chart-1: #1447e6;
+    --chart-2: #00bc7d;
+    --chart-3: #fe9a00;
+    --chart-4: #ad46ff;
+    --chart-5: #ff2056;
+  }
+}
+
+/* 基本要素 */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 48rem; margin: 0 auto; padding: 3.5rem 1.5rem 5rem; }
+
+h1, h2, h3, h4 { text-wrap: balance; }
+h1 { font-size: var(--text-4xl); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; margin: 0 0 1rem; }
+h2 { font-size: var(--text-2xl); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; margin: 3.5rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+h3 { font-size: var(--text-xl); font-weight: 600; line-height: 1.4; margin: 2.25rem 0 0.75rem; }
+h4 { font-size: var(--text-base); font-weight: 600; line-height: 1.5; margin: 1.75rem 0 0.5rem; }
+h5, h6 { font-size: var(--text-sm); font-weight: 600; line-height: 1.5; margin: 1.5rem 0 0.5rem; }
+
+p { margin: 0 0 1.25rem; }
+ul, ol { margin: 0 0 1.25rem; padding-left: 1.5rem; }
+li { margin: 0.375rem 0; }
+li > ul, li > ol { margin-bottom: 0; }
+dt { font-weight: 600; }
+dd { margin: 0 0 0.75rem; }
+strong { font-weight: 600; }
+mark { background: var(--muted); color: inherit; padding: 0 0.2rem; border-radius: 0.2rem; }
+small { font-size: var(--text-sm); }
+sub, sup { font-size: var(--text-xs); line-height: 0; }
+a { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+blockquote { margin: 0 0 1.25rem; padding-left: 1.25rem; border-left: 2px solid var(--border); color: var(--muted-foreground); }
+blockquote > :last-child { margin-bottom: 0; }
+
+code, kbd, samp, pre { font-family: var(--font-mono); font-size: var(--text-sm); }
+code { background: var(--muted); padding: 0.15rem 0.35rem; border-radius: 0.3rem; }
+kbd { border: 1px solid var(--border); border-bottom-width: 2px; padding: 0.05rem 0.35rem; border-radius: 0.3rem; }
+pre { margin: 0 0 1.5rem; padding: 1rem 1.25rem; background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); line-height: 1.6; overflow-x: auto; }
+pre code { background: transparent; padding: 0; border-radius: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 0 0 1.5rem; font-size: var(--text-sm); line-height: 1.6; }
+caption { caption-side: top; text-align: left; padding-bottom: 0.5rem; color: var(--muted-foreground); }
+th, td { padding: 0.625rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+thead th { font-weight: 500; color: var(--muted-foreground); }
+tbody th { font-weight: 500; }
+tr[data-total] > *, tfoot > tr > * { font-weight: 600; border-bottom: 0; }
+.table-scroll { overflow-x: auto; margin: 0 0 1.5rem; }
+.table-scroll > table { margin-bottom: 0; }
+
+figure { margin: 2rem 0; }
+figcaption { margin-top: 0.75rem; font-size: var(--text-sm); color: var(--muted-foreground); text-align: center; }
+svg { max-width: 100%; height: auto; color: var(--foreground); fill: currentColor; font-family: var(--font-sans); }
+
+details { margin: 0 0 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 1.25rem; }
+summary { font-weight: 500; cursor: pointer; }
+details[open] > summary { margin-bottom: 0.75rem; }
+details > :last-child { margin-bottom: 0; }
+
+/* 部品 */
+.lead { font-size: var(--text-lg); color: var(--muted-foreground); }
+.muted { color: var(--muted-foreground); }
+.small { font-size: var(--text-sm); }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+.card-title { font-size: var(--text-base); font-weight: 600; line-height: 1.5; margin: 0 0 0.25rem; }
+.card-description { font-size: var(--text-sm); color: var(--muted-foreground); line-height: 1.6; }
+
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); margin: 0 0 1.5rem; }
+
+.callout { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; margin: 0 0 1.5rem; }
+.callout > :last-child { margin-bottom: 0; }
+.callout-title { font-weight: 600; margin: 0 0 0.25rem; }
+.callout.destructive { border-color: var(--destructive); }
+.callout.destructive > .callout-title { color: var(--destructive); }
+
+.badge { display: inline-flex; align-items: center; color: var(--foreground); border: 1px solid var(--border); border-radius: 9999px; padding: 0.125rem 0.625rem; font-size: var(--text-xs); font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.badge.solid { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.badge.subtle { background: var(--muted); border-color: var(--muted); }
+
+.stat-label { font-size: var(--text-sm); color: var(--muted-foreground); line-height: 1.5; }
+.stat-value { font-size: var(--text-3xl); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+
+@media (max-width: 640px) {
+  main { padding: 2.25rem 1rem 4rem; }
+  h1 { font-size: var(--text-3xl); }
+  h2 { font-size: var(--text-xl); margin-top: 2.75rem; }
+  h3 { font-size: var(--text-lg); }
+  .card { padding: 1.25rem; }
+}
+
+@media print {
+  main { max-width: none; padding: 0; }
+  pre, table, figure, .card, .callout { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>「巨大なハーネスはLLMの性能を拘束する」という言説の趣旨と評価</h1>
+
+<p class="lead">この言説は、ハーネスのうち「モデルの判断を代わりに行う部分」については妥当です。一方で、ツール、文脈の供給、検証、権限の管理は、モデルが高性能になるほど重要になります。したがって、問うべきはハーネスの大きさではなく、各要素が何を担っているかです。読者には、自分たちのハーネスを要素ごとに「薄くするもの」と「維持・強化するもの」に仕分けることを求めます。</p>
+
+<h2>主張の趣旨</h2>
+
+<p>言説の中心にある主張は、作り込んだハーネスは作成時点のモデルの弱点を補う設計だ、というものです。そのため、モデルが改善すると、ハーネスはかえって性能の足かせとなる、と言います。</p>
+
+<p>根拠として挙げられるのは、主に次の4点です。</p>
+
+<ul>
+<li><strong>補う対象が消える。</strong>固定した手順や分岐は、モデルが自力で計画できなかった時期の補助である。モデルが計画できるようになると、固定した手順はモデルがより良い進め方を選ぶことを妨げる。</li>
+<li><strong>人の知識の埋め込みは長期的に負ける。</strong>Sutton の「The Bitter Lesson」は、人が考えた知識を組み込む手法は、計算量の増加を活かす汎用的な手法に長期的には負けると論じました。ハーネスに書き込んだ手順も同じ運命をたどる、という類推である。</li>
+<li><strong>指示が多いほど品質が落ちる。</strong>指示が増えると、指示どうしの矛盾が生じ、文脈の容量を消費し、本来の課題への注意が分散する。</li>
+<li><strong>保守の負担が増える。</strong>特定のモデルの癖に合わせた回避策は、モデルを更新するたびに見直しが必要な負債になる。</li>
+</ul>
+
+<p>主要なモデル提供者が公開しているエージェント設計の指針も、単純な構成から始め、必要が示されたときだけ複雑にするよう勧めています。言説はこの流れを、将来に向けてさらに推し進めたものと位置づけられます。</p>
+
+<h2>評価</h2>
+
+<h3>妥当な点</h3>
+
+<p>モデルの判断を代わりに行う部分が陳腐化する、という指摘は妥当です。</p>
+
+<p>たとえば、人が決めた固定の分岐、思考の段取りの細かな指定、タスク分割の固定、特定の失敗への個別の回避策が該当します。これらは、モデルが同じ判断を自力でできるようになった時点で、性能の上限を作成者の設計に固定します。</p>
+
+<h3>言い過ぎの点</h3>
+
+<p>一方で、言説には次の3つの点で言い過ぎがあります。</p>
+
+<ol>
+<li><strong>ハーネスを一枚岩として扱っている。</strong>ハーネスには、モデルの判断を代わりに行う部分と、モデルに道具と情報を与える部分がある。ツール、実行環境、検索、記憶は後者に属し、能力の高いモデルほど多く使いこなす。Bitter Lesson が評価したのも、探索と学習に計算量を注げる仕組みであった。ツールを呼んで結果を確かめる仕組みは、その側に入る。</li>
+<li><strong>統制の目的を能力の問題と取り違えている。</strong>権限の制限、人による承認、監査記録は、モデルの能力不足を補うためではなく、結果の責任を組織が負うためにある。モデルが自律的に動く範囲が広がるほど、誤った操作の影響も広がる。そのため、統制の必要性はむしろ増す。</li>
+<li><strong>将来の見通しを現在の設計に持ち込んでいる。</strong>「将来は不要になる」補助でも、今のモデルで効いているなら、外すと品質が落ちる。外すかどうかは、言説ではなく、補助を外した構成との比較評価で決めるべきである。</li>
+</ol>
+
+<figure>
+<svg class="fig" viewBox="0 0 600 340" role="img" aria-labelledby="fig1-title">
+<title id="fig1-title">モデルの性能が上がるにつれて、判断の代行の必要性は下がり、環境と統制の必要性は上がることを示す概念図</title>
+<line x1="70" y1="270" x2="570" y2="270" stroke="var(--border)" stroke-width="2"/>
+<line x1="70" y1="30" x2="70" y2="270" stroke="var(--border)" stroke-width="2"/>
+<path d="M80 70 C 250 90, 380 210, 560 245" fill="none" stroke="var(--chart-1)" stroke-width="4"/>
+<path d="M80 230 C 250 215, 380 120, 560 60" fill="none" stroke="var(--chart-2)" stroke-width="4" stroke-dasharray="10 6"/>
+<text x="90" y="55" fill="var(--foreground)">判断の代行・弱点の補正</text>
+<text x="330" y="48" fill="var(--foreground)">環境・検証・統制</text>
+<text x="570" y="305" text-anchor="end" fill="var(--muted-foreground)">モデルの性能 →</text>
+<text x="60" y="160" text-anchor="middle" transform="rotate(-90 40 160)" fill="var(--muted-foreground)">必要性</text>
+</svg>
+<figcaption>図1 ハーネスの要素の必要性とモデル性能の関係(定性的な概念図であり、数値の裏付けはない)</figcaption>
+</figure>
+
+<h2>要素ごとの仕分け</h2>
+
+<p>表1は、ハーネスの代表的な要素を、担っている役割で仕分けたものです。</p>
+
+<div class="table-scroll">
+<table>
+<caption>表1 ハーネスの要素と、モデルの高性能化に伴う扱い</caption>
+<thead>
+<tr><th>要素</th><th>担っている役割</th><th>扱い</th></tr>
+</thead>
+<tbody>
+<tr><td>人が決めた固定の手順と分岐</td><td>判断の代行</td><td>薄くする</td></tr>
+<tr><td>思考の段取りや手順の細かな指示</td><td>判断の代行</td><td>薄くする</td></tr>
+<tr><td>タスク分割の固定</td><td>判断の代行</td><td>薄くする(分割の判断をモデルに渡す)</td></tr>
+<tr><td>特定のモデルの癖への回避策</td><td>弱点の補正</td><td>薄くする</td></tr>
+<tr><td>ツールと実行環境</td><td>道具の提供</td><td>維持・強化</td></tr>
+<tr><td>検索、記憶、資料の取得</td><td>情報の提供</td><td>維持・強化</td></tr>
+<tr><td>テストや機械検査による検証</td><td>結果の確認</td><td>維持・強化(手順を指示するのでなく、結果をモデルに返す)</td></tr>
+<tr><td>権限の制限、人による承認、監査記録</td><td>責任の担保</td><td>維持・強化</td></tr>
+<tr><td>回帰評価用の課題集</td><td>変更の判断材料</td><td>維持・強化</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>仕分けに迷う要素は、次の3つの問いで判断できます。</p>
+
+<ol>
+<li>この要素は、モデルが自力でできる判断を代わりに行っていないか。</li>
+<li>この要素は、能力ではなく責任のため(権限、取り返しのつかない操作、監査)にあるか。</li>
+<li>この要素を外した構成と比較評価したか。</li>
+</ol>
+
+<p>1に当てはまり、2に当てはまらない要素は、薄くする候補です。ただし、外すのは3の比較評価で品質が落ちないと確かめてからにします。</p>
+
+<h2>示唆</h2>
+
+<p>ハーネスを小さく保つことより、外しやすく作ることを優先すべきです。</p>
+
+<p>具体的には、判断の代行や弱点の補正にあたる要素を設定で切り替えられるようにし、モデルを更新するたびに外した構成で評価をやり直します。こうしておけば、言説が正しくなった時点で補助を外せ、まだ早い時点では外さずに済みます。</p>
+</main>
+</body>
+</html>

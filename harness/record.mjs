@@ -320,6 +320,7 @@ summary{cursor:pointer;padding:10px 0}
 .asks{margin-top:28px;padding:16px 22px 18px;border:1px solid var(--s1);border-left-width:6px;border-radius:4px;background:color-mix(in srgb,var(--s1) 8%,var(--surface))}
 .asks h2{margin:0 0 8px}.asks ul{margin:0;padding-left:1.2em}.asks li+li{margin-top:8px}
 .chip.ask{border-color:var(--s1);color:var(--ink);font-weight:600}
+.ledger .chip{display:block;width:max-content;margin:5px 0 0 22px}
 .shot img{width:100%;max-height:300px;object-fit:cover;object-position:top;border:1px solid var(--rule);display:block}
 #tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--surface);font-size:12px;line-height:1.5;padding:7px 10px;border-radius:4px;display:none;z-index:9;max-width:260px}
 </style>

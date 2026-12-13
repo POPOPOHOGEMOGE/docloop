@@ -45,6 +45,7 @@ npm test
 | `docloop.config.json`、`.textlintrc.json` | 設定 |
 | `test/` | テスト |
 | `docs/` | 文書 |
+| `examples/` | 実行例。実際の依頼1件で出力されたフォルダから、作業用の `.drafts/` を除いたもの |
 
 - ハーネスは、docloop を置いたフォルダには何も書き込みません。報告書と記録は、利用しているプロジェクトのフォルダの `docloop-runs/` に保存します。
 - このリポジトリの `.claude/` には、何も置きません。
