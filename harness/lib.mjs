@@ -1,6 +1,6 @@
 // 実行の状態とログを読み書きする共通部品。
 // 状態は docloop-runs/<id>/state.json、履歴は docloop-runs/<id>/log.jsonl に置く(使っているプロジェクトの下)。どちらもハーネスだけが書く。
-// 用語は README の「用語」に合わせる(依頼者、作成エージェント、査読エージェント、機械検査、査読、バージョンなど)。
+// 用語は docs/glossary.md に合わせる(依頼者、作成エージェント、査読エージェント、機械検査、査読、バージョンなど)。
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
