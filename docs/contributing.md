@@ -7,7 +7,7 @@
 必要なものは、Node.js と、Microsoft Edge または Google Chrome です。
 
 ```
-git clone <このリポジトリ>
+git clone https://github.com/POPOPOHOGEMOGE/docloop.git
 cd docloop
 npm ci
 ```

@@ -36,7 +36,7 @@ docloop は、利用するプロジェクトごとにインストールします
 
 ```
 cd 自分のプロジェクト
-git clone <このリポジトリ> .claude/skills/docloop
+git clone https://github.com/POPOPOHOGEMOGE/docloop.git .claude/skills/docloop
 cd .claude/skills/docloop
 npm ci
 ```
