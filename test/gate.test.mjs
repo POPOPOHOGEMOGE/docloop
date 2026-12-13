@@ -445,6 +445,8 @@ test("プラグインの構成: 目録と hook の登録があり、Skill とハ
   const skill = fs.readFileSync(path.join(root, "skills", "html-report", "SKILL.md"), "utf8");
   assert.ok(skill.includes('node "${CLAUDE_PLUGIN_ROOT}/harness/cli.mjs" verify'));
   assert.ok(!skill.includes("node harness/cli.mjs"));
+  assert.ok(skill.includes("${CLAUDE_PLUGIN_ROOT}/skills/html-report/principles.md"));
+  assert.ok(fs.existsSync(path.join(root, "skills", "html-report", "principles.md")));
   assert.ok(fs.existsSync(path.join(root, "agents", "doc-reviewer.md")));
   assert.ok(!fs.existsSync(path.join(root, ".claude", "settings.json")), "hook と許可は、プラグインの側だけに置く");
   // ハーネスが作成エージェントに伝えるコマンドも、置き場所を含む。
