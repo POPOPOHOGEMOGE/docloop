@@ -1,0 +1,181 @@
+{
+  "pass": true,
+  "counts": {
+    "textlint": 0,
+    "render": 0,
+    "theme": 0,
+    "consistency": 0,
+    "warnings": 0
+  },
+  "rules": [
+    {
+      "kind": "textlint",
+      "check": "textlint",
+      "name": "textlint(preset-ja-technical-writing)の規則に違反しない",
+      "target": "本文 3,663 文字",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "overflow",
+      "name": "横スクロールが出ない",
+      "target": "表示幅 1280px、390px",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "console",
+      "name": "読み込み時にコンソールエラーが出ない",
+      "target": "読み込み 2 回",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "external",
+      "name": "外部リソースを読み込まない",
+      "target": "読み込み時のリクエスト 2 件",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "title",
+      "name": "title が空でない",
+      "target": "title 要素",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "h1",
+      "name": "h1 がある",
+      "target": "h1 要素 1 個",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "render",
+      "check": "length",
+      "name": "本文が 800 文字以上ある",
+      "target": "本文 3,663 文字",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "theme",
+      "check": "block",
+      "name": "テーマの style 要素が theme/theme.css と一致する",
+      "target": "style 要素(data-docloop-theme)",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "theme",
+      "check": "colors",
+      "name": "表示された文字・背景・枠線・図形の色が、テーマの色だけである",
+      "target": "色 205 箇所(ライト、ダーク)",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "theme",
+      "check": "fonts",
+      "name": "表示された文字の書体が、テーマの書体だけである",
+      "target": "文字のある要素 120 個(ライト、ダーク)",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "theme",
+      "check": "sizes",
+      "name": "HTML の文字サイズが、テーマの段階だけである",
+      "target": "文字のある HTML 要素 120 個(ライト、ダーク)",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "theme",
+      "check": "contrast",
+      "name": "HTML の文字と背景のコントラスト比が 4.5 以上である",
+      "target": "文字のある HTML 要素 120 個(ライト、ダーク)",
+      "empty": false,
+      "violations": 0
+    },
+    {
+      "kind": "consistency",
+      "check": "anchors",
+      "name": "ページ内リンクの行き先がある",
+      "target": "ページ内リンク 0 件",
+      "empty": true,
+      "violations": 0
+    },
+    {
+      "kind": "consistency",
+      "check": "figures",
+      "name": "作成エージェントが同じ値と申告した数値が、どの箇所でも一致する",
+      "target": "申告 0 組",
+      "empty": true,
+      "violations": 0
+    },
+    {
+      "kind": "consistency",
+      "check": "totals",
+      "name": "作成エージェントが合計と申告した行が、各行の和と一致する",
+      "target": "申告 0 列",
+      "empty": true,
+      "violations": 0
+    }
+  ],
+  "findings": [],
+  "viewports": {
+    "desktop": {
+      "title": "「作りこんだハーネスは負債になる」という言説の趣旨と評価",
+      "lang": "ja",
+      "textLength": 3663,
+      "h1": 1,
+      "headings": 7,
+      "imagesWithoutAlt": 0,
+      "smallTextElements": 0,
+      "scrollWidth": 1280,
+      "clientWidth": 1280,
+      "width": 1280,
+      "horizontalOverflowPx": 0,
+      "consoleErrors": 0,
+      "requests": 1,
+      "externalRequests": []
+    },
+    "mobile": {
+      "title": "「作りこんだハーネスは負債になる」という言説の趣旨と評価",
+      "lang": "ja",
+      "textLength": 3663,
+      "h1": 1,
+      "headings": 7,
+      "imagesWithoutAlt": 0,
+      "smallTextElements": 0,
+      "scrollWidth": 390,
+      "clientWidth": 390,
+      "width": 390,
+      "horizontalOverflowPx": 0,
+      "consoleErrors": 0,
+      "requests": 1,
+      "externalRequests": []
+    }
+  },
+  "examined": {
+    "figureKeys": 0,
+    "figureKeysRepeated": 0,
+    "totalTables": 0,
+    "totalColumns": 0,
+    "anchors": 0,
+    "sections": 4,
+    "theme": {
+      "colors": 205,
+      "fonts": 120,
+      "sizes": 120,
+      "contrast": 120
+    }
+  }
+}

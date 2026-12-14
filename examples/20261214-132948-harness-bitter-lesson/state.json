@@ -1,0 +1,70 @@
+{
+  "id": "20261214-132948-harness-bitter-lesson",
+  "createdAt": "2026-12-14T04:29:48.475Z",
+  "status": "approved",
+  "reviewMode": "gate",
+  "maxReviewFix": 1,
+  "num": [
+    3,
+    0
+  ],
+  "v": "3.0",
+  "seq": 4,
+  "pending": false,
+  "stopped": null,
+  "fixes": {
+    "mechanical": 0,
+    "review": 0
+  },
+  "limit": null,
+  "scaffoldHash": "4057cd4db7fc207d",
+  "lastHash": "574be915b8542949",
+  "mechanical": {
+    "seq": 4,
+    "pass": true,
+    "counts": {
+      "textlint": 0,
+      "render": 0,
+      "theme": 0,
+      "consistency": 0,
+      "warnings": 0
+    }
+  },
+  "review": {
+    "seq": 4,
+    "pass": true,
+    "average": 4.33,
+    "scores": {
+      "fit": 5,
+      "evidence": 4,
+      "logic": 4,
+      "usefulness": 4,
+      "audience": 5,
+      "visual": 4
+    },
+    "must": 0,
+    "findings": [],
+    "confirmations": [],
+    "summary": "冒頭の段落が、言説、それが当てはまる範囲、3観点による結論、とるべき行動の順に要約しており、本文の表と示唆に自然につながっている。このまま引き渡せる水準だと読んだ。"
+  },
+  "requireChange": false,
+  "handoffNotified": true,
+  "draft": {
+    "hash": "3b41a84fe171ae79",
+    "counts": {
+      "textlint": 2,
+      "render": 0,
+      "theme": 0,
+      "consistency": 0,
+      "warnings": 0
+    }
+  },
+  "premise": {
+    "hash": "5f46824c196cfb3a",
+    "via": "dialog"
+  },
+  "sessionId": "15e8a326-9ee8-43f3-aae8-6d62a0634e98",
+  "stall": null,
+  "reviewLaunched": 4,
+  "rejectPending": false
+}

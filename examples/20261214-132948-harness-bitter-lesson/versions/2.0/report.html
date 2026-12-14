@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「作りこんだハーネスは負債になる」という言説の趣旨と評価</title>
+<style data-docloop-theme>
+/* docloop のテーマ。報告書の色、書体、文字サイズの段階、基本要素と部品の見た目を決める。
+   ハーネスが report.html の雛形に入れる。機械検査は、表示された色・書体・文字サイズがここにある値だけかを確かめる。
+
+   色は shadcn/ui の既定テーマ(neutral)の値(https://ui.shadcn.com/docs/theming、2026-12-13 時点)。
+   元の値は oklch で書かれている。ここには、ブラウザが表示する sRGB の 16 進数に直して書く
+   (機械検査が、表示結果と突き合わせてコントラストを計算するため)。ダークの枠線だけは、元と同じ半透明の白。 */
+
+:root {
+  color-scheme: light dark;
+
+  /* 色 */
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;
+  --border: #e5e5e5;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --destructive: #e7000b;
+
+  /* 図の色。この順に使う。文字には使わない */
+  --chart-1: #f54a00;
+  --chart-2: #009689;
+  --chart-3: #104e64;
+  --chart-4: #ffb900;
+  --chart-5: #fe9a00;
+
+  /* 書体。OS に入っている本文向きの書体から選ぶ(Mac はヒラギノ角ゴシック、Windows は Noto Sans JP、なければ BIZ UDPゴシック、メイリオ)。
+     system-ui を先頭に置くと、日本語の Windows では、かなの幅を詰めた画面用の書体(Yu Gothic UI)になるので、最後に回す */
+  --font-sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "BIZ UDPGothic", Meiryo, system-ui, sans-serif;
+  /* 題と章見出しの書体(Mac はヒラギノ明朝、Windows は Noto Serif JP、なければ游明朝、BIZ UDP明朝) */
+  --font-serif: "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", "Yu Mincho", YuMincho, "BIZ UDPMincho", serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+
+  /* 文字サイズの段階 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-4xl: 2.25rem;
+
+  --radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #fafafa;
+    --card: #171717;
+    --muted: #262626;
+    --muted-foreground: #a1a1a1;
+    --border: rgb(255 255 255 / 0.1);
+    --primary: #e5e5e5;
+    --primary-foreground: #171717;
+    --destructive: #ff6467;
+
+    --chart-1: #1447e6;
+    --chart-2: #00bc7d;
+    --chart-3: #fe9a00;
+    --chart-4: #ad46ff;
+    --chart-5: #ff2056;
+  }
+}
+
+/* 基本要素 */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.9;
+  -webkit-font-smoothing: antialiased;
+  line-break: strict;
+  text-autospace: normal;
+}
+/* 本文は1行40字 */
+main { max-width: 43rem; margin: 0 auto; padding: 5rem 1.5rem 6rem; }
+
+/* 見出しは、文節の切れ目で折り返す。題と章見出しは明朝で、かなの字間を詰める */
+h1, h2, h3, h4 { text-wrap: balance; word-break: auto-phrase; }
+h1, h2 { font-family: var(--font-serif); font-feature-settings: "palt"; }
+h1 { font-size: var(--text-4xl); font-weight: 700; line-height: 1.4; letter-spacing: 0.01em; margin: 0 0 1.75rem; }
+h2 { font-size: var(--text-2xl); font-weight: 700; line-height: 1.45; letter-spacing: 0.01em; margin: 4.5rem 0 1.25rem; padding-top: 1.5rem; border-top: 1px solid var(--foreground); }
+h3 { font-size: var(--text-lg); font-weight: 700; line-height: 1.5; margin: 2.5rem 0 0.75rem; }
+h4 { font-size: var(--text-base); font-weight: 600; line-height: 1.5; margin: 1.75rem 0 0.5rem; }
+h5, h6 { font-size: var(--text-sm); font-weight: 600; line-height: 1.5; margin: 1.5rem 0 0.5rem; }
+
+p { margin: 0 0 1.4rem; }
+ul, ol { margin: 0 0 1.25rem; padding-left: 1.5rem; }
+li { margin: 0.5rem 0; }
+li::marker { color: var(--muted-foreground); }
+li > ul, li > ol { margin-bottom: 0; }
+dt { font-weight: 600; }
+dd { margin: 0 0 0.75rem; }
+strong { font-weight: 600; }
+mark { background: var(--muted); color: inherit; padding: 0 0.2rem; border-radius: 0.2rem; }
+small { font-size: var(--text-sm); }
+sub, sup { font-size: var(--text-xs); line-height: 0; }
+a { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+blockquote { margin: 0 0 1.25rem; padding-left: 1.25rem; border-left: 2px solid var(--border); color: var(--muted-foreground); }
+blockquote > :last-child { margin-bottom: 0; }
+
+code, kbd, samp, pre { font-family: var(--font-mono); font-size: var(--text-sm); }
+code { background: var(--muted); padding: 0.15rem 0.35rem; border-radius: 0.3rem; }
+kbd { border: 1px solid var(--border); border-bottom-width: 2px; padding: 0.05rem 0.35rem; border-radius: 0.3rem; }
+pre { margin: 0 0 1.5rem; padding: 1rem 1.25rem; background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); line-height: 1.6; overflow-x: auto; }
+pre code { background: transparent; padding: 0; border-radius: 0; }
+
+/* 表は、上下に濃い罫、行の間に薄い罫 */
+table { width: 100%; border-collapse: collapse; margin: 0 0 1.5rem; font-size: var(--text-sm); line-height: 1.7; font-feature-settings: "tnum"; border-bottom: 1px solid var(--foreground); }
+caption { caption-side: top; text-align: left; padding-bottom: 0.75rem; font-weight: 600; }
+th, td { padding: 0.75rem 1rem 0.75rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+th:last-child, td:last-child { padding-right: 0; }
+tbody > tr:last-child > * { border-bottom: 0; }
+thead th { font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; color: var(--muted-foreground); border-top: 2px solid var(--foreground); border-bottom: 1px solid var(--foreground); }
+tbody th { font-weight: 500; }
+tr[data-total] > *, tfoot > tr > * { font-weight: 600; border-bottom: 0; }
+.table-scroll { overflow-x: auto; margin: 0 0 1.5rem; }
+.table-scroll > table { margin-bottom: 0; }
+
+figure { margin: 3rem 0; }
+figcaption { margin-top: 1rem; font-size: var(--text-sm); line-height: 1.7; color: var(--muted-foreground); }
+svg { max-width: 100%; height: auto; color: var(--foreground); fill: currentColor; font-family: var(--font-sans); }
+
+details { margin: 0 0 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 1.25rem; }
+summary { font-weight: 500; cursor: pointer; }
+details[open] > summary { margin-bottom: 0.75rem; }
+details > :last-child { margin-bottom: 0; }
+
+/* 部品 */
+.lead { font-size: var(--text-lg); line-height: 1.95; }
+.muted { color: var(--muted-foreground); }
+.small { font-size: var(--text-sm); }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem; box-shadow: 0 1px 2px rgb(0 0 0 / 0.05); }
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+.card-title { font-size: var(--text-base); font-weight: 600; line-height: 1.5; margin: 0 0 0.25rem; }
+.card-description { font-size: var(--text-sm); color: var(--muted-foreground); line-height: 1.6; }
+
+.grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); margin: 0 0 1.5rem; }
+
+.callout { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; margin: 0 0 1.5rem; }
+.callout > :last-child { margin-bottom: 0; }
+.callout-title { font-weight: 600; margin: 0 0 0.25rem; }
+.callout.destructive { border-color: var(--destructive); }
+.callout.destructive > .callout-title { color: var(--destructive); }
+
+.badge { display: inline-flex; align-items: center; color: var(--foreground); border: 1px solid var(--border); border-radius: 9999px; padding: 0.125rem 0.625rem; font-size: var(--text-xs); font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.badge.solid { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.badge.subtle { background: var(--muted); border-color: var(--muted); }
+
+.stat-label { font-size: var(--text-sm); color: var(--muted-foreground); line-height: 1.5; }
+.stat-value { font-size: var(--text-3xl); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
+
+@media (max-width: 640px) {
+  main { padding: 3rem 1.25rem 4rem; }
+  h1 { font-size: var(--text-3xl); }
+  h2 { font-size: var(--text-xl); margin-top: 2.75rem; }
+  h3 { font-size: var(--text-lg); }
+  .card { padding: 1.25rem; }
+}
+
+@media print {
+  main { max-width: none; padding: 0; }
+  pre, table, figure, .card, .callout { break-inside: avoid; }
+}
+</style>
+<style>
+.eval td, .eval th { white-space: nowrap; }
+.eval td.fn { white-space: normal; min-width: 12rem; }
+.eval .kind { display: block; font-size: var(--text-xs); color: var(--muted-foreground); }
+.eval td.lv { text-align: center; }
+.score { display: flex; align-items: center; gap: 0.5rem; min-width: 8rem; }
+.score-track { flex: 1; background: var(--muted); border-radius: 0.25rem; height: 0.8rem; }
+.score-fill { height: 100%; border-radius: 0.25rem; }
+.score-fill.aux { background: var(--chart-1); }
+.score-fill.ctrl { background: var(--chart-2); }
+.score-num { width: 1rem; text-align: right; }
+</style>
+</head>
+<body>
+<main>
+<h1>「作りこんだハーネスは負債になる」という言説の趣旨と評価</h1>
+
+<p class="lead">この言説が当てはまるのは、ハーネスのうちモデルの弱点を補助する機能に限られます。負債化の3つの観点である不要化、阻害、保守で、各機能を評価しました。その結果、負債化しにくいと予測されたのは、外部システムへの接続や権限の制御、決定論的な検証といった接続・統制機能でした。負債化しやすいのは補助機能です。読者に判断してほしいのは、次の方針を採るかどうかです。機能を補助機能と接続・統制機能に仕分け、補助機能を外しやすく作ってモデル更新のたびに効果を測り直し、接続・統制機能に投資を続けるという方針です。</p>
+
+<h2>主張の趣旨</h2>
+
+<p>言説の土台は、Richard Sutton の小論 "The Bitter Lesson"(2019年)です。人間の知識を組み込んだ手法も短期的に性能を上げますが、長期的には計算量を活かす汎用的な手法に負けます。Sutton は、組み込んだ知識がやがて進歩の妨げになると論じました。</p>
+
+<p>これをハーネスに当てはめたのが今回の言説です。ハーネスの作りこみの多くは、作成時点のモデルの弱点を人間の知恵で補助するものです。モデルが高性能になると、その補助は不要になるだけでなく、性能の上限を決める枷に変わります。</p>
+
+<p>言説が挙げる負債化の経路は、次の3つに整理できます。以下では、この3つを負債化の観点として使います。</p>
+<ul>
+<li><strong>不要化:</strong> モデルが自力でできるようになり、補助機能はトークン消費と待ち時間だけを残す。</li>
+<li><strong>阻害:</strong> モデルが人間の決めた手順より良いやり方を持っていても、固定された手順がそれを許さない。大量の指示がコンテキストを占め、肝心の情報への注意を薄める。</li>
+<li><strong>保守:</strong> 特定のモデルの癖に合わせて調整した指示や例が、モデルの更新のたびに効かなくなり、調整し直しが要る。</li>
+</ul>
+
+<p>背景には、少数の汎用ツールと単純なループだけで動くエージェントが、細かく作りこんだワークフローに並ぶ成果を出すようになったという観察があります。汎用ツールの代表は、シェルとファイル編集です。</p>
+
+<h2>評価: 正しい範囲と行き過ぎ</h2>
+
+<h3>正しい範囲</h3>
+
+<p>モデルの弱点を補助する機能が減価するという指摘は正しいと考えます。出力の書式を直す後処理や、手順を1つずつ指示する長いプロンプトは、指示追従と構造化出力の向上によって、すでに多くの場面で不要になりました。</p>
+
+<p>固定した手順が上限になるという指摘も正しいと考えます。タスクの分解を人間が固定すると、モデルの能力がその分解の質を超えた時点で、分解そのものが成果の上限を決めます。</p>
+
+<h3>行き過ぎ</h3>
+
+<p>第一に、Bitter Lesson が対象にしたのは「どう解くか」に関する人間の知識です。ハーネスの多くの機能が決めているのは、「どこに何があるか」「何をしてよいか」「何が正しいか」です。これらはモデルの能力の外にある事実や約束なので、モデルが賢くなっても代わりにはなりません。</p>
+
+<p>第二に、自律性が増すほど、権限と検証の重要性は上がります。モデルに任せる時間と操作が増えると、1回の誤りの影響範囲も広がります。そのため、権限の制限と結果の検証は省けません。</p>
+
+<p>第三に、決定論的な検証には、性能とは別の価値があります。ここでいう検証は、テスト、型検査、規則による検査などです。同じ入力に同じ結果を返すこと、後から理由を確かめられること、責任の所在を示せることは、モデルの判断では満たしにくい性質です。</p>
+
+<p>第四に、将来のモデルの性能を今日使うことはできません。今日のモデルで作りこみが成果を上げるなら、作ること自体は合理的です。問題になるのは、外せない形で作ることです。</p>
+
+<p>第五に、単純なハーネスで高い成果を出せる理由の一部は、モデルの訓練の側にあると推測します。モデルの訓練の題材として、標準的なハーネスに近い環境での動作が含まれていると考えられるためです。ただし、これは公開情報で確かめた事実ではありません。この推測が正しければ、ハーネスが消えるわけではありません。標準的な構成が、モデルの側に取り込まれていくのです。負債化しやすいのは作りこみ一般ではなく、標準から外れた独自の補助機能です。</p>
+
+<h2>機能ごとの評価</h2>
+
+<p>主張の趣旨で挙げた3つの観点ごとに、代表的な機能の負債化しやすさを評価しました。評価は筆者による3段階の定性的なもので、測定値ではありません。</p>
+
+<figure>
+<div class="table-scroll">
+<table class="eval">
+<caption>表1 負債化の3観点による機能ごとの評価</caption>
+<thead>
+<tr><th>機能</th><th>不要化</th><th>阻害</th><th>保守</th><th>負債化の程度</th></tr>
+</thead>
+<tbody>
+<tr><td class="fn">手順の細かな指示、思考の型の強制<span class="kind">補助機能</span></td><td class="lv">高</td><td class="lv">高</td><td class="lv">高</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:100%"></div></div><span class="score-num">6</span></div></td></tr>
+<tr><td class="fn">固定したタスク分解のワークフロー<span class="kind">補助機能</span></td><td class="lv">中</td><td class="lv">高</td><td class="lv">中</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:66.7%"></div></div><span class="score-num">4</span></div></td></tr>
+<tr><td class="fn">出力書式の矯正、解析の修復<span class="kind">補助機能</span></td><td class="lv">高</td><td class="lv">低</td><td class="lv">中</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:50%"></div></div><span class="score-num">3</span></div></td></tr>
+<tr><td class="fn">自己批評や多段の再試行<span class="kind">補助機能</span></td><td class="lv">中</td><td class="lv">中</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:33.3%"></div></div><span class="score-num">2</span></div></td></tr>
+<tr><td class="fn">コンテキストの選別と圧縮<span class="kind">補助機能</span></td><td class="lv">中</td><td class="lv">中</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:33.3%"></div></div><span class="score-num">2</span></div></td></tr>
+<tr><td class="fn">モデルによる判定(LLM による採点)<span class="kind">補助機能</span></td><td class="lv">中</td><td class="lv">低</td><td class="lv">中</td><td><div class="score"><div class="score-track"><div class="score-fill aux" style="width:33.3%"></div></div><span class="score-num">2</span></div></td></tr>
+<tr><td class="fn">権限の制限、隔離環境、人の承認<span class="kind">接続・統制機能</span></td><td class="lv">低</td><td class="lv">中</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill ctrl" style="width:16.7%"></div></div><span class="score-num">1</span></div></td></tr>
+<tr><td class="fn">ツールと外部システムへの接続<span class="kind">接続・統制機能</span></td><td class="lv">低</td><td class="lv">低</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill ctrl" style="width:0%"></div></div><span class="score-num">0</span></div></td></tr>
+<tr><td class="fn">組織固有の知識と要件<span class="kind">接続・統制機能</span></td><td class="lv">低</td><td class="lv">低</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill ctrl" style="width:0%"></div></div><span class="score-num">0</span></div></td></tr>
+<tr><td class="fn">決定論的な検証(テスト、型、規則)<span class="kind">接続・統制機能</span></td><td class="lv">低</td><td class="lv">低</td><td class="lv">低</td><td><div class="score"><div class="score-track"><div class="score-fill ctrl" style="width:0%"></div></div><span class="score-num">0</span></div></td></tr>
+</tbody>
+</table>
+</div>
+<figcaption>負債化の程度は、高を2点、中を1点、低を0点として3観点を合計した値です。棒の長さは最大の6点に対する割合を示します。棒の色は機能の種類を表し、種類の名前は各行の機能名の下に書いてあります。</figcaption>
+</figure>
+
+<p>結果は2つの群に分かれました。補助機能の合計は2点から6点です。接続・統制機能の合計は0点から1点にとどまります。</p>
+
+<p>接続・統制機能が負債化しにくいのは、モデルの弱点に依存していないためです。モデルが賢くなっても役目は残るので、不要化しません。特定のモデルの癖に合わせた調整を含まないので、モデルを更新しても保守の手間が増えません。権限の制限を阻害で中としたのは、モデルの行動を狭めるためです。ただしこの制約は、安全のために意図して受け入れるものです。</p>
+
+<p>補助機能のなかでは、手順の細かな指示が最も負債化しやすい結果になりました。モデルの判断を直接縛るので阻害が高く、モデルの癖に合わせて書くので保守も高くなります。</p>
+
+<p>評価が分かれやすい行について、理由を補います。</p>
+<ul>
+<li><strong>出力書式の矯正:</strong> 構造化出力の機能が整えば不要になるため、不要化を高とした。後処理なのでモデルの判断を縛らず、阻害は低である。</li>
+<li><strong>自己批評や多段の再試行:</strong> モデルが一度で正しく答えられるほど不要になる。出来の良い答えを書き直させて悪くする場合もあるため、阻害を中とした。モデルの癖に依存しない仕組みなので、保守は低である。</li>
+<li><strong>コンテキストの選別と圧縮:</strong> 扱える長さが伸びるほど必要性が下がる。モデルが使ったはずの情報を落とす場合もあるため、阻害を中とした。長さの上限の変化に合わせて直す対象は主に設定値なので、保守を低とした。</li>
+<li><strong>モデルによる判定:</strong> 作成するモデルが自分で正しく点検できるようになるほど不要になる。採点の指示を判定用のモデルの癖に合わせて調整するため、保守を中とした。</li>
+</ul>
+
+<div class="callout">
+<div class="callout-title">両方の性質を持つ機能の扱い</div>
+<p>1つの機能に、補助と接続・統制の両方の性質が混ざる場合もあります。表1の分類は、次のように性質ごとに分けて当てはめます。</p>
+<ul>
+<li>ツール定義のうち、接続の仕様は接続・統制機能である。特定のモデルの癖に合わせて足した説明や例は、補助機能として扱う。</li>
+<li>組織の要件そのものは接続・統制機能である。ただし長い指示文としてコンテキストに入れると、阻害の評価が上がる。</li>
+<li>モデルによる判定は、表1のとおり補助機能に入る。テストや型検査のような決定論的な検証と分けて扱う。</li>
+</ul>
+</div>
+
+<h2>示唆: どう作り、どう見直すか</h2>
+
+<p>決めるべきなのは作りこむか否かではなく、どの機能をどの形で作りこむかです。具体的には、次の4点を勧めます。</p>
+
+<ol>
+<li><strong>機能を仕分ける。</strong> 各機能に「モデルの弱点を補助しているか」と問い、補助しているものを補助機能として記録する。両方の性質が混ざる機能は、性質ごとに分ける。補助機能は表1と同じく3つの観点で評価し、合計の高いものから見直す。</li>
+<li><strong>補助機能は外せる単位で、標準的な構成に寄せて作る。</strong> 設定1つで無効にできるようにし、検証や権限の機能に手順の指示を混ぜない。混ぜてしまうと、補助機能を外すときに統制まで一緒に外れる。独自の手順を作る前に、標準的な構成で足りないかを確かめる。</li>
+<li><strong>モデル更新のたびに3つの観点で測り直す。</strong> 補助機能を外した構成と付けた構成を、同じ評価用のタスク集で比べる。外した構成のほうが良ければ阻害、差がなければ不要化の状態にある。出力は実行のたびに揺れるので、各構成を複数回実行し、平均とばらつきで比べる。成果の小さな低下と引き換えにコストや待ち時間を減らせる場合に備え、許せる下げ幅を用途ごとに先に決めておく。保守の手間は、モデル更新のたびに要した調整の作業を記録して把握する。この評価用のタスク集は、どの機能よりも長く使える資産になる。</li>
+<li><strong>接続と統制には投資してよい。</strong> 権限、検証、外部システムとの接続、組織固有の要件の記述は、モデルの能力が上がっても価値が下がらない。このため、作りこみが負債になりにくい。</li>
+</ol>
+
+<p>補助機能を新たに作るかどうかは、次のモデル更新までの期間で効果を回収できるかで判断するのが実務的です。</p>
+</main>
+</body>
+</html>

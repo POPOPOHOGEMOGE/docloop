@@ -4,8 +4,8 @@ docloop は、Claude Code に HTML の報告書を書かせるためのプラグ
 
 報告書と検証経過の例は以下で確認可能です。(PDF は出力された HTML を変換したもの)
 
-- 報告書の例: [PDF](examples/pdf/harness-constraint-report.pdf)、[HTML](examples/20261213-213217-harness-constraint/report.html)
-- 作成記録の例: [PDF](examples/pdf/harness-constraint-record.pdf)、[HTML](examples/20261213-213217-harness-constraint/record.html)
+- 報告書の例: [PDF](examples/pdf/harness-bitter-lesson-report.pdf)、[HTML](examples/20261214-132948-harness-bitter-lesson/report.html)
+- 作成記録の例: [PDF](examples/pdf/harness-bitter-lesson-record.pdf)、[HTML](examples/20261214-132948-harness-bitter-lesson/record.html)
 
 docloop は次のような分担で文書の品質向上を図ります。
 
@@ -47,7 +47,7 @@ flowchart LR
   - 査読の不合格による修正は既定で2回まで
 - 検証と承認の経過は「作成記録」という HTML のページにまとめられます(自動で開きます)。
 
-[![作成記録の画面](docs/images/record.png)](examples/pdf/harness-constraint-record.pdf)
+[![作成記録の画面](docs/images/record.png)](examples/pdf/harness-bitter-lesson-record.pdf)
 
 ## 必要なもの
 
@@ -99,21 +99,21 @@ Claude Code で、`/docloop:html-report`と入力しEnterした後、エージ�
 
 ## 実行例
 
-`examples/20261213-213217-harness-constraint/` に、実際の依頼1件で出力されたファイルを置いています。依頼は、「巨大なハーネスは将来 LLM の性能を拘束する」という言説の趣旨と評価を、報告書にまとめるというものです。
+`examples/20261214-132948-harness-bitter-lesson/` に、実際の依頼1件で出力されたファイルを置いています。依頼は、「作りこんだハーネスは将来 LLM の性能を下げる負債になる」という言説の趣旨と評価を、報告書にまとめるというものです。
 
 | ファイル | 内容 |
 |---|---|
-| [request.md](examples/20261213-213217-harness-constraint/request.md) | 依頼の原文 |
-| [premise.md](examples/20261213-213217-harness-constraint/premise.md) | 依頼者が確認した前提 |
+| [request.md](examples/20261214-132948-harness-bitter-lesson/request.md) | 依頼の原文 |
+| [premise.md](examples/20261214-132948-harness-bitter-lesson/premise.md) | 依頼者が確認した前提 |
 | `report.html` | 依頼者が承認した報告書(バージョン 3.0) |
 | `record.html` | 作成記録 |
 | `versions/` | バージョン 1.0、1.1、2.0、3.0 の報告書のコピーと、それぞれの機械検査と査読の結果 |
 
 この例では次のような経過をたどっています。
 
-- 最初のドラフトで機械検査により違反を13件検知。3回目の機械検査で0件に。
+- 最初のドラフトで機械検査により違反を15件検知。3回目の機械検査で0件に。
 - 依頼者は、バージョン 1.0 を却下。
-- バージョン 1.1 は、査読で不合格。作成エージェントが自動修正も、査読の結果は不合格のまま。自動修正の上限(この例では1回)に達したため、不合格であることを示したうえで、バージョン 2.0 として依頼者に引き渡し。
+- バージョン 1.1 は、査読で不合格。作成エージェントが自動修正し、査読に合格したため、バージョン 2.0 として依頼者に引き渡し。
 - 依頼者は、バージョン 2.0 を却下し、3.0 を承認。
  
 ## カスタマイズ

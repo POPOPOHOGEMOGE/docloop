@@ -29,6 +29,8 @@
   /* 書体。OS に入っている本文向きの書体から選ぶ(Mac はヒラギノ角ゴシック、Windows は Noto Sans JP、なければ BIZ UDPゴシック、メイリオ)。
      system-ui を先頭に置くと、日本語の Windows では、かなの幅を詰めた画面用の書体(Yu Gothic UI)になるので、最後に回す */
   --font-sans: "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "BIZ UDPGothic", Meiryo, system-ui, sans-serif;
+  /* 題と章見出しの書体(Mac はヒラギノ明朝、Windows は Noto Serif JP、なければ游明朝、BIZ UDP明朝) */
+  --font-serif: "Hiragino Mincho ProN", "Noto Serif JP", "Noto Serif CJK JP", "Yu Mincho", YuMincho, "BIZ UDPMincho", serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
 
   /* 文字サイズの段階 */
@@ -73,21 +75,27 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: 1.75;
+  line-height: 1.9;
   -webkit-font-smoothing: antialiased;
+  line-break: strict;
+  text-autospace: normal;
 }
-main { max-width: 48rem; margin: 0 auto; padding: 3.5rem 1.5rem 5rem; }
+/* 本文は1行40字 */
+main { max-width: 43rem; margin: 0 auto; padding: 5rem 1.5rem 6rem; }
 
-h1, h2, h3, h4 { text-wrap: balance; }
-h1 { font-size: var(--text-4xl); font-weight: 700; line-height: 1.25; letter-spacing: -0.02em; margin: 0 0 1rem; }
-h2 { font-size: var(--text-2xl); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; margin: 3.5rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
-h3 { font-size: var(--text-xl); font-weight: 600; line-height: 1.4; margin: 2.25rem 0 0.75rem; }
+/* 見出しは、文節の切れ目で折り返す。題と章見出しは明朝で、かなの字間を詰める */
+h1, h2, h3, h4 { text-wrap: balance; word-break: auto-phrase; }
+h1, h2 { font-family: var(--font-serif); font-feature-settings: "palt"; }
+h1 { font-size: var(--text-4xl); font-weight: 700; line-height: 1.4; letter-spacing: 0.01em; margin: 0 0 1.75rem; }
+h2 { font-size: var(--text-2xl); font-weight: 700; line-height: 1.45; letter-spacing: 0.01em; margin: 4.5rem 0 1.25rem; padding-top: 1.5rem; border-top: 1px solid var(--foreground); }
+h3 { font-size: var(--text-lg); font-weight: 700; line-height: 1.5; margin: 2.5rem 0 0.75rem; }
 h4 { font-size: var(--text-base); font-weight: 600; line-height: 1.5; margin: 1.75rem 0 0.5rem; }
 h5, h6 { font-size: var(--text-sm); font-weight: 600; line-height: 1.5; margin: 1.5rem 0 0.5rem; }
 
-p { margin: 0 0 1.25rem; }
+p { margin: 0 0 1.4rem; }
 ul, ol { margin: 0 0 1.25rem; padding-left: 1.5rem; }
-li { margin: 0.375rem 0; }
+li { margin: 0.5rem 0; }
+li::marker { color: var(--muted-foreground); }
 li > ul, li > ol { margin-bottom: 0; }
 dt { font-weight: 600; }
 dd { margin: 0 0 0.75rem; }
@@ -106,17 +114,20 @@ kbd { border: 1px solid var(--border); border-bottom-width: 2px; padding: 0.05re
 pre { margin: 0 0 1.5rem; padding: 1rem 1.25rem; background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); line-height: 1.6; overflow-x: auto; }
 pre code { background: transparent; padding: 0; border-radius: 0; }
 
-table { width: 100%; border-collapse: collapse; margin: 0 0 1.5rem; font-size: var(--text-sm); line-height: 1.6; }
-caption { caption-side: top; text-align: left; padding-bottom: 0.5rem; color: var(--muted-foreground); }
-th, td { padding: 0.625rem 0.75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
-thead th { font-weight: 500; color: var(--muted-foreground); }
+/* 表は、上下に濃い罫、行の間に薄い罫 */
+table { width: 100%; border-collapse: collapse; margin: 0 0 1.5rem; font-size: var(--text-sm); line-height: 1.7; font-feature-settings: "tnum"; border-bottom: 1px solid var(--foreground); }
+caption { caption-side: top; text-align: left; padding-bottom: 0.75rem; font-weight: 600; }
+th, td { padding: 0.75rem 1rem 0.75rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+th:last-child, td:last-child { padding-right: 0; }
+tbody > tr:last-child > * { border-bottom: 0; }
+thead th { font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.06em; color: var(--muted-foreground); border-top: 2px solid var(--foreground); border-bottom: 1px solid var(--foreground); }
 tbody th { font-weight: 500; }
 tr[data-total] > *, tfoot > tr > * { font-weight: 600; border-bottom: 0; }
 .table-scroll { overflow-x: auto; margin: 0 0 1.5rem; }
 .table-scroll > table { margin-bottom: 0; }
 
-figure { margin: 2rem 0; }
-figcaption { margin-top: 0.75rem; font-size: var(--text-sm); color: var(--muted-foreground); text-align: center; }
+figure { margin: 3rem 0; }
+figcaption { margin-top: 1rem; font-size: var(--text-sm); line-height: 1.7; color: var(--muted-foreground); }
 svg { max-width: 100%; height: auto; color: var(--foreground); fill: currentColor; font-family: var(--font-sans); }
 
 details { margin: 0 0 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); padding: 0.75rem 1.25rem; }
@@ -125,7 +136,7 @@ details[open] > summary { margin-bottom: 0.75rem; }
 details > :last-child { margin-bottom: 0; }
 
 /* 部品 */
-.lead { font-size: var(--text-lg); color: var(--muted-foreground); }
+.lead { font-size: var(--text-lg); line-height: 1.95; }
 .muted { color: var(--muted-foreground); }
 .small { font-size: var(--text-sm); }
 
@@ -151,7 +162,7 @@ details > :last-child { margin-bottom: 0; }
 .stat-value { font-size: var(--text-3xl); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
 
 @media (max-width: 640px) {
-  main { padding: 2.25rem 1rem 4rem; }
+  main { padding: 3rem 1.25rem 4rem; }
   h1 { font-size: var(--text-3xl); }
   h2 { font-size: var(--text-xl); margin-top: 2.75rem; }
   h3 { font-size: var(--text-lg); }
